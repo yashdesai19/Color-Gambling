@@ -8,6 +8,8 @@ __pycache__/
 
 # Secrets and local config
 .env
+.env.local
+.env.*.local
 
 # Node / Vite
 node_modules/
