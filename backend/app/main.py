@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.db import dispose_engine, init_engine
 from app.core.errors import install_error_handlers
 from app.core.redis import close_redis
+from app.services import events
 from app.services.auth import seed_default_admin
 
 
@@ -20,6 +21,7 @@ def create_app() -> FastAPI:
         init_engine()
         await seed_default_admin()
         yield
+        await events.drain()
         await dispose_engine()
         await close_redis()
 

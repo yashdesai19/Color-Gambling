@@ -48,7 +48,8 @@ async def test_register_creates_user_wallet_and_session(client):
     assert user.password_hash.startswith("$2")
     async with get_sessionmaker()() as s:
         wallet = await s.get(Wallet, user.id)
-    assert wallet.balance == 0  # bonuses arrive with the ledger (Step 4)
+    assert wallet.balance == 1000  # register bonus = dailyBonus setting
+    assert user.last_bonus_at is not None  # the register bonus counts as the first daily bonus (as in the mock)
     assert await login_count(user.id) == 1
 
 

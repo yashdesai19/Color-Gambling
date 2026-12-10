@@ -36,8 +36,8 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 1 | Setup: Docker, DB, Alembic, health, tests | Chat 1 | done | |
 | 2 | Auth: player + admin login, JWT, mock OTP, admin roles | Chat 1 | **done** | `/me`, nickname, password change, inbox, notices, complaints, invite list |
 | 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | **done** | settings-based checks, IST-day features |
-| 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | next | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
-| 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | todo | bets, orders, round current/history/trend/search, WebSocket |
+| 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | **done** | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
+| 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | next | bets, orders, round current/history/trend/search, WebSocket |
 | 6 | Player APIs | Chat 2 | **6a done** (profile, inbox, notices, complaints, invites); rest after Steps 4-5 | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | todo | |
 | 8 | Admin APIs | Chat 1 | todo | |
@@ -110,6 +110,8 @@ Don't rewrite the other chat's parts.
 Helpers: `tests/factories.py` (`register`, `login`, `new_mobile`, `create_admin`, `admin_login`) and two probe routes on
 the test app, `GET /__test__/whoami` (player token) and `GET /__test__/admin-whoami` (admin token).
 Tests that change settings or content must use the `restore_settings` fixture: afterwards the defaults are back.
+Coins in tests: `await give_coins(mobile_or_id, amount)` (real ledger, `admin_adjust`), `await balance_of(...)`,
+`await user_id_of(mobile)`. New players start with the register bonus (1000), so compare with `balance_of` first.
 
 Run from `backend/`. Each run resets only its own slot's database. Both chats may run the whole suite; put new tests in your own
 folder. Lint: `.venv/Scripts/ruff check app tests`.
@@ -215,21 +217,26 @@ With a player token, 401 means only "session over": the frontend then logs the p
 | `app.core.ratelimit` | `await hit(key, limit, window_sec)` raises `RateLimited`; `check_failures`, `record_failure`, `clear_failures` | 2 |
 | `app.core.periods` | `ROUND_SEC`, `ROUNDS_PER_DAY`, `IST`, `round_at(dt) -> RoundWindow` (`period, day, index, starts_at, ends_at, lock_at(sec), next()`), `parse_period(str)` (ValueError if invalid), `ist_day(dt) -> date`; times must be timezone-aware | 3 |
 | `app.services.settings` | `await get_game_settings() -> GameSettings`, `await get_content() -> SiteContent`. No session argument: they use Redis or their own short DB session, so they are safe anywhere. Python attributes are snake_case (`s.daily_bonus`, `s.rooms["sky"].enabled`), JSON is camelCase | 3 |
-| `app.services.ledger` | `await move_coins(session, user_id, delta, type, ref="", admin_id=None) -> Decimal` (new balance), raises `InsufficientBalance` | 4 |
+| `app.services.ledger` | `await move_coins(session, user_id, delta, type, ref="", admin_id=None) -> Decimal` (new balance), raises `InsufficientBalance` (400); `await get_balance(session, user_id)`; `await reconcile(session)` | 4 |
 | `app.services.game` | `colors_of(n)`, `payout_for(selection, amount, result, fee, mult)`, `vip_of(total_staked, levels)` | 5 |
 | `app.services.bets` | `await place_bet(session, user_id, room, selection, amount, period=None) -> Bet` (checks maintenance, room, min/max and lock window; debits the stake) | 5 |
 | `app.services.rounds` | `await current_round(session, room)`, `public_view(round)` (adds `serverSeed` only after settle or void) | 5 |
 | `app.services.events` | `await publish_room(room, event)`, `publish_user(user_id, event)`, `publish_all(event)`; channel names from `room_channel(room)`, `user_channel(id)`, `all_channel()`. Publish only after commit | 3 |
 
-Steps 1-3 are built. `CurrentUser` is a detached snapshot loaded in its own session, so your `DbSession` is still unused and
+Steps 1-4 are built. `CurrentUser` is a detached snapshot loaded in its own session, so your `DbSession` is still unused and
 `async with session.begin():` works; to change the user row, load it again inside your transaction
 (`await session.get(User, user.id, with_for_update=True)`). Also available: `app.core.errors` (`AppError`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`) and
 `app.schemas.common` (`ApiModel`, `EpochMs`, `Coins`, `PositiveCoins`, `Page`, `PageParams`, `to_ms`, `from_ms`).
 
 Rules for using them:
 
-- Call `move_coins()` inside `async with session.begin():`, in the same transaction as the row change it belongs to.
-  Never touch `wallets` directly.
+- Call `move_coins()` inside `async with session.begin():` (a top-level transaction, not `begin_nested`), in the same
+  transaction as the row change it belongs to. Amounts are `Decimal` or `int` with at most 2 decimals, never float.
+  Never touch `wallets` directly: `test_only_the_ledger_writes_balances` scans all app code, yours included.
+- The `balance` event (`coins, delta, reason`) is published automatically after the commit; nothing to do.
+- Several users in one transaction: move their coins in ascending `user_id` order (no deadlocks).
+- `type` (ledger reason) for your features: `daily_bonus`, `sign_in`, `luck_draw`, `gift_code`, `envelope_out`
+  (creator pays), `envelope_in` (claimer gets). `envelope_refund` and `refund` are for Chat 1 (revoke, void).
 - Never return `rounds.server_seed` for a round that isn't settled or void. Use `public_view()`.
 - Rows both chats touch change state only through a conditional update (`UPDATE ... WHERE status = 'waiting' ... RETURNING ...`),
   and coins move only if a row came back:
@@ -240,7 +247,9 @@ Rules for using them:
   - **complaints:** Chat 2 creates them (`wait`); Chat 1 replies, completes and reopens.
   - **messages, notices:** Chat 1 creates them; Chat 2 reads them and marks them read/seen (`ON CONFLICT DO NOTHING`).
   - **users:** Chat 2 changes nickname and password; Chat 1 changes `disabled`, `tags`, `note`, `token_version`.
-- Register and invite bonuses are paid from Step 4 (they need the ledger).
+- Register pays the register bonus (= `dailyBonus`) and sets `users.last_bonus_at` to now, as the mock did: the first
+  daily bonus can be claimed 24 h after registering. With a valid invite code both sides get `inviteBonus`
+  (ledger refs: invitee `invited by <CODE>`, inviter `invitee ****1234`).
 
 ### WebSocket events
 
@@ -282,6 +291,9 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   bonuses are paid from Step 4. Chat 2 can now build `/me`, nickname, password change, inbox, notices, complaints, invites.
 - 2026-12-10, Chat 1: Step 3 done. Settings + content in the DB with game.js defaults, cached in Redis, public and admin
   endpoints, period helpers (checked against game.js), events module. Changed: `get_game_settings()` takes no session.
+- 2026-12-11, Chat 1: Step 4 done. `move_coins()` ledger (atomic, no overspend under concurrency, balance events after
+  commit), reconciliation, register + invite bonuses. Chat 2 can now build daily bonus, sign-in, luck draw, red
+  envelopes and gift-code redeem.
 - 2026-12-10, Chat 2: Phase 1 done. Vite proxy `/api`, `/ws` -> :8010. `src/lib/api.js` (player tokens in `cr_player_auth`,
   one refresh at a time across tabs), `src/lib/useRoomSocket.js` (reconnect, server-time sync; `/ws` closes with code 4401
   for a bad token). `AppState.jsx` runs the mock by default, the API with `VITE_DATA=api` in `frontend/.env.local`.

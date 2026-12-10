@@ -12,6 +12,7 @@ Sessions
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -32,10 +33,12 @@ from app.core.security import (
     verify_password,
 )
 from app.models import Admin, RefreshToken, User, UserLogin, Wallet
-from app.models.enums import AdminRole
+from app.models.enums import AdminRole, LedgerType
 from app.schemas.auth import TokenPair
 from app.services import audit
+from app.services.ledger import move_coins
 from app.services.otp import OtpPurpose, get_otp_provider
+from app.services.settings import get_game_settings
 
 INVITE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0/O or 1/I/L
 INVITE_LENGTH = 6
@@ -185,6 +188,7 @@ async def register(
     if not await get_otp_provider().verify(mobile, "register", otp):
         raise InvalidOtp()
     password_hash = await hash_password(password)
+    rules = await get_game_settings()
     for _ in range(5):
         try:
             async with session.begin():
@@ -197,20 +201,37 @@ async def register(
                     )
                     if inviter_id is None:
                         raise InvalidInviteCode()
+                now = datetime.now(UTC)
+                # As in the mock: the register bonus is the first day's daily bonus, so its 24 h timer starts now.
                 user = User(
                     mobile=mobile, password_hash=password_hash, invite_code=_new_invite_code(),
-                    invited_by_id=inviter_id, last_login_at=datetime.now(UTC),
+                    invited_by_id=inviter_id, last_login_at=now, last_bonus_at=now,
                 )
                 session.add(user)
                 await session.flush()
                 session.add(Wallet(user_id=user.id))
                 session.add(UserLogin(user_id=user.id, ip=client.ip, user_agent=client.user_agent))
-                # Register and invite bonuses are paid from Step 4, once the ledger exists.
+                await session.flush()  # the wallet row must exist before coins move
+                await _pay_signup_bonuses(session, user, inviter_id, invite_code, rules.daily_bonus, rules.invite_bonus)
                 return issue_tokens(session, aud="player", principal_id=user.id, token_version=user.token_version)
         except IntegrityError:
             # Same mobile registered at the same moment, or (rarely) an invite-code clash: check again.
             continue
     raise AppError("Could not create the account, please try again")
+
+
+async def _pay_signup_bonuses(
+    session: AsyncSession, user: User, inviter_id: int | None, invite_code: str | None,
+    register_bonus: Decimal, invite_bonus: Decimal,
+) -> None:
+    """Register bonus (= daily bonus setting) and, with a valid invite code, the invite bonus for both sides."""
+    if register_bonus > 0:
+        await move_coins(session, user.id, register_bonus, LedgerType.register_bonus)
+    if inviter_id is not None and invite_bonus > 0:
+        # No deadlock risk: other transactions can't see the new user's wallet before this one commits,
+        # so the inviter's wallet is the only row anyone else could be waiting for.
+        await move_coins(session, inviter_id, invite_bonus, LedgerType.invite_bonus, ref=f"invitee ****{user.mobile[-4:]}")
+        await move_coins(session, user.id, invite_bonus, LedgerType.invite_bonus, ref=f"invited by {invite_code}")
 
 
 async def login(session: AsyncSession, *, mobile: str, password: str, client: ClientInfo) -> TokenPair:

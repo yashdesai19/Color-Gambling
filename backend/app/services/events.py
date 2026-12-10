@@ -6,8 +6,10 @@ Channel names include settings.EVENTS_PREFIX ("ev" in dev/prod, a per-slot prefi
 room_channel() / user_channel() / all_channel().
 """
 
+import asyncio
 import json
 import logging
+from collections.abc import Coroutine
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -19,6 +21,7 @@ from app.core.redis import get_redis
 from app.schemas.common import to_ms
 
 log = logging.getLogger(__name__)
+_background: set[asyncio.Task] = set()
 
 
 def room_channel(room: str) -> str:
@@ -65,3 +68,22 @@ async def publish_user(user_id: int, event: dict[str, Any]) -> None:
 
 async def publish_all(event: dict[str, Any]) -> None:
     await publish(all_channel(), event)
+
+
+def schedule(publishing: Coroutine[Any, Any, None]) -> None:
+    """Publish in the background; used from sync hooks such as the ledger's after-commit hook."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        publishing.close()
+        log.warning("no running event loop: event dropped")
+        return
+    task = loop.create_task(publishing)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+async def drain() -> None:
+    """Wait for background publishes (tests, shutdown)."""
+    while _background:
+        await asyncio.gather(*list(_background), return_exceptions=True)
