@@ -6,7 +6,10 @@ Each chat runs its tests in its own slot, so parallel runs never wipe each other
     TEST_SLOT=player            database colorrush_test_player  redis db 2   Chat 2: player
 
 At the start of every run the slot's database is created if missing, then reset with
-`alembic downgrade base` + `alembic upgrade head`.
+`alembic downgrade base` + `alembic upgrade head`, and the slot's Redis db is emptied.
+
+Helpers for both chats: tests/factories.py (register players, create and log in admins), plus two probe routes
+on the test app: GET /__test__/whoami (player token) and GET /__test__/admin-whoami (admin token).
 """
 
 import asyncio
@@ -43,8 +46,10 @@ TEST_REDIS = urlunsplit(_redis._replace(path=f"/{_redis_db}"))
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ["REDIS_URL"] = TEST_REDIS
 os.environ["ENV"] = "test"
+os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing in tests
 
 import pytest
+import redis
 from httpx import ASGITransport, AsyncClient
 
 
@@ -90,14 +95,26 @@ def migrated_db():
     for step in (("downgrade", "base"), ("upgrade", "head")):
         result = alembic(*step)
         assert result.returncode == 0, result.stderr
+    with redis.Redis.from_url(TEST_REDIS) as r:
+        r.flushdb()
     yield
 
 
 @pytest.fixture(scope="session")
 async def app():
+    from app.api.deps import CurrentAdmin, CurrentUser
     from app.main import create_app
 
     application = create_app()
+
+    @application.get("/__test__/whoami")
+    async def whoami(user: CurrentUser):
+        return {"id": user.id, "mobile": user.mobile}
+
+    @application.get("/__test__/admin-whoami")
+    async def admin_whoami(admin: CurrentAdmin):
+        return {"id": admin.id, "username": admin.username, "role": admin.role.value}
+
     async with application.router.lifespan_context(application):
         yield application
 

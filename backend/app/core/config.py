@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "change-me-dev-only-secret-at-least-32-chars"
@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     JWT_SECRET: str = DEFAULT_JWT_SECRET
     JWT_ACCESS_MIN: int = 15
     JWT_REFRESH_DAYS: int = 30
+    JWT_ISSUER: str = "colorrush"
+    ADMIN_REFRESH_HOURS: int = 12
+    BCRYPT_ROUNDS: int = Field(12, ge=4, le=15)
+
+    # "mock": nothing is sent and any 4-6 digit code passes (dev/test only).
+    # "sms": real codes stored in Redis; connect an SMS gateway in app/services/otp.py.
+    OTP_PROVIDER: Literal["mock", "sms"] = "mock"
 
     ADMIN_SEED_USERNAME: str = "admin"
     ADMIN_SEED_PASSWORD: str = "admin123"
@@ -42,6 +49,10 @@ class Settings(BaseSettings):
             problems.append("JWT_SECRET must be a unique value of 32+ chars")
         if self.ADMIN_SEED_PASSWORD in ("admin123", "") or len(self.ADMIN_SEED_PASSWORD) < 12:
             problems.append("ADMIN_SEED_PASSWORD must be 12+ chars and not the default")
+        if self.OTP_PROVIDER == "mock":
+            problems.append("OTP_PROVIDER must not be 'mock' (it accepts any code)")
+        if self.BCRYPT_ROUNDS < 10:
+            problems.append("BCRYPT_ROUNDS must be 10 or more")
         if problems:
             raise RuntimeError("Unsafe production config: " + "; ".join(problems))
 

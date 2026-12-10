@@ -3,11 +3,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import admin, health, player
+from app.api import admin, auth, health, player
 from app.core.config import get_settings
 from app.core.db import dispose_engine, init_engine
 from app.core.errors import install_error_handlers
 from app.core.redis import close_redis
+from app.services.auth import seed_default_admin
 
 
 def create_app() -> FastAPI:
@@ -17,6 +18,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         init_engine()
+        await seed_default_admin()
         yield
         await dispose_engine()
         await close_redis()
@@ -37,6 +39,7 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(auth.router)  # /api/auth/...   Chat 1
     app.include_router(admin.router)  # /api/admin/...  Chat 1
     app.include_router(player.router)  # /api/...        Chat 2
     app.include_router(player.ws_router)  # /ws/...      Chat 2

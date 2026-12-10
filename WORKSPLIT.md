@@ -34,8 +34,8 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | Step | What | Owner | Status | Unlocks for Chat 2 |
 |---|---|---|---|---|
 | 1 | Setup: Docker, DB, Alembic, health, tests | Chat 1 | done | |
-| 2 | Auth: player + admin login, JWT, mock OTP, admin roles | Chat 1 | next | `/me`, nickname, password change, inbox, notices, complaints, invite list |
-| 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | todo | settings-based checks, IST-day features |
+| 2 | Auth: player + admin login, JWT, mock OTP, admin roles | Chat 1 | **done** | `/me`, nickname, password change, inbox, notices, complaints, invite list |
+| 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | next | settings-based checks, IST-day features |
 | 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | todo | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | todo | bets, orders, round current/history/trend/search, WebSocket |
 | 6 | Player APIs | Chat 2 | todo | |
@@ -58,8 +58,8 @@ Edit only your own files. Need a change somewhere else? Add a change request.
 | `app/main.py`, `app/core/**`, `app/models/**`, `alembic/**` | `app/api/player/**` (REST and WebSocket) |
 | `app/api/health.py`, `deps.py`, `auth.py`, `public.py`, `app/api/admin/**` | `app/services/player/**` |
 | `app/services/*.py` (ledger, game, fairness, rounds, bets, scheduler, settings, otp, events), `app/services/admin/**` | `app/schemas/player/**` |
-| `app/schemas/common.py`, `app/schemas/admin/**`, `app/permissions.py` | `tests/player/**` |
-| `tests/conftest.py`, `tests/core/**`, `tests/admin/**` | |
+| `app/schemas/common.py`, `app/schemas/auth.py`, `app/schemas/admin/**`, `app/permissions.py` | `tests/player/**` |
+| `tests/conftest.py`, `tests/factories.py`, `tests/core/**`, `tests/admin/**` | |
 | `pyproject.toml`, `Dockerfile`, `docker-compose*.yml`, `docker/**`, `.env.example`, `Makefile`, `README.md` | |
 
 `app/api/player/__init__.py` explains how to add player routers. `main.py` already mounts them, so Chat 2 never edits `main.py`.
@@ -107,6 +107,9 @@ Don't rewrite the other chat's parts.
 | PowerShell | `.venv\Scripts\python -m pytest -q` | `$env:TEST_SLOT='player'; .venv\Scripts\python -m pytest -q` |
 | Git Bash | `.venv/Scripts/python -m pytest -q` | `TEST_SLOT=player .venv/Scripts/python -m pytest -q` |
 
+Helpers: `tests/factories.py` (`register`, `login`, `new_mobile`, `create_admin`, `admin_login`) and two probe routes on
+the test app, `GET /__test__/whoami` (player token) and `GET /__test__/admin-whoami` (admin token).
+
 Run from `backend/`. Each run resets only its own slot's database. Both chats may run the whole suite; put new tests in your own
 folder. Lint: `.venv/Scripts/ruff check app tests`.
 
@@ -138,13 +141,18 @@ Ports 5433, 6380 and 8000 belong to another project on this machine.
   Common codes: `VALIDATION_ERROR` 422, `UNAUTHORIZED` 401, `TOKEN_EXPIRED` 401, `FORBIDDEN` 403, `ACCOUNT_DISABLED` 403,
   `NOT_FOUND` 404, `CONFLICT` 409, `RATE_LIMITED` 429, `MAINTENANCE` 503, `INSUFFICIENT_BALANCE` 400, `BET_LIMIT` 400,
   `ROOM_CLOSED` 409, `BETTING_LOCKED` 409, `ALREADY_CLAIMED` 409.
+  Auth: `INVALID_CREDENTIALS` 401, `INVALID_OTP` 400, `ALREADY_REGISTERED` 409, `NOT_REGISTERED` 404,
+  `INVALID_INVITE_CODE` 400, `OTP_UNAVAILABLE` 503. A 429 carries `details.retryAfter` (seconds).
 - **Lists:** `?page=1&size=25` (size 1-100) -> `{"items": [...], "total": 123, "page": 1, "size": 25}`
   (`Page[T]`, `PageParams`). Admin tables also take `?sort=createdAt&dir=desc`.
 - **Auth:** header `Authorization: Bearer <accessToken>`. Access token 15 min, refresh token 30 days. Every refresh returns
   a new pair and invalidates the old refresh token; reusing an old one logs the user out everywhere. On `401 TOKEN_EXPIRED`,
   refresh once and retry. Player and admin tokens are not interchangeable. WebSocket: `/ws/{room}?token=<accessToken>` (optional).
+  **Refresh one call at a time** (share one in-flight promise): if two refreshes send the same refresh token, the second
+  counts as reuse and logs the user out everywhere. Logout ends the refresh token; the access token still works until it
+  expires (at most 15 min), so the frontend must drop it.
 
-### Auth endpoints (Chat 1, Step 2)
+### Auth endpoints (Chat 1, Step 2: done)
 
 | Method + path | Body | Response |
 |---|---|---|
@@ -153,18 +161,25 @@ Ports 5433, 6380 and 8000 belong to another project on this machine.
 | `POST /api/auth/login` | `{mobile, password}` | 200 tokens |
 | `POST /api/auth/forgot` | `{mobile, otp, newPassword}` | 204 |
 | `POST /api/auth/refresh` | `{refreshToken}` | 200 tokens |
-| `POST /api/auth/logout` | `{refreshToken}` | 204 |
+| `POST /api/auth/logout` | `{refreshToken}` | 204 (ends this login only) |
+| `POST /api/admin/auth/login` | `{username, password}` | 200 tokens (admin refresh lasts 12 h) |
+| `POST /api/admin/auth/refresh`, `/logout` | `{refreshToken}` | as for players |
+| `GET /api/admin/me` | | `{id, username, role, roleLabel, sections, write}` |
 
 Tokens: `{"accessToken": "...", "refreshToken": "...", "expiresIn": 900}`. Mobile is 10 digits; password at least 6 characters.
 After login or register the frontend calls `GET /api/me` (Chat 2).
+
+Limits: OTP send 1 per minute and 5 per hour per mobile; 10 failed logins per mobile in 15 min (admins: 5 per username
+and IP), then 429. Wrong mobile and wrong password give the same `INVALID_CREDENTIALS` error. Disabled accounts get
+403 `ACCOUNT_DISABLED`, also on requests with a token issued before they were disabled.
 
 ### Core functions Chat 2 can call (Chat 1 builds them; the step says when)
 
 | Module | Function | Step |
 |---|---|---|
-| `app.api.deps` | `DbSession`, `CurrentUser` (annotated dependencies; reject disabled users and stale tokens) | 2 |
-| `app.core.security` | `hash_password(pw)`, `verify_password(pw, hash)` | 2 |
-| `app.core.ratelimit` | `await hit(key, limit, window_sec)`, raises `RateLimited` | 2 |
+| `app.api.deps` | `DbSession`, `CurrentUser`, `CurrentAdmin`, `require(section, write=)`, `Client` (IP + user agent) | 2 |
+| `app.core.security` | `await hash_password(pw)`, `await verify_password(pw, hash)` (bcrypt runs in a worker thread) | 2 |
+| `app.core.ratelimit` | `await hit(key, limit, window_sec)` raises `RateLimited`; `check_failures`, `record_failure`, `clear_failures` | 2 |
 | `app.core.periods` | `ROUND_SEC`, `round_at(dt) -> RoundWindow(period, starts_at, ends_at)`, `ist_day(dt) -> date` | 3 |
 | `app.services.settings` | `await get_game_settings(session) -> GameSettings`, `await get_content(session) -> dict` | 3 |
 | `app.services.ledger` | `await move_coins(session, user_id, delta, type, ref="", admin_id=None) -> Decimal` (new balance), raises `InsufficientBalance` | 4 |
@@ -173,7 +188,9 @@ After login or register the frontend calls `GET /api/me` (Chat 2).
 | `app.services.rounds` | `await current_round(session, room)`, `public_view(round)` (adds `serverSeed` only after settle or void) | 5 |
 | `app.services.events` | `await publish_room(room, event)`, `publish_user(user_id, event)`, `publish_all(event)` | 5 |
 
-Already available now: `app.core.errors` (`AppError`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`) and
+Steps 1-2 are built. `CurrentUser` is a detached snapshot loaded in its own session, so your `DbSession` is still unused and
+`async with session.begin():` works; to change the user row, load it again inside your transaction
+(`await session.get(User, user.id, with_for_update=True)`). Also available: `app.core.errors` (`AppError`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`) and
 `app.schemas.common` (`ApiModel`, `EpochMs`, `Coins`, `PositiveCoins`, `Page`, `PageParams`, `to_ms`, `from_ms`).
 
 Rules for using them:
@@ -222,3 +239,5 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
 
 - 2026-12-10, Chat 1: Step 1 done. Split set up: git repo, test slots, admin/player route packages, shared error and
   schema helpers, dev API with auto-reload, admin panel on its own entry with a frozen copy of the mock.
+- 2026-12-10, Chat 1: Step 2 done. Player + admin auth live on the dev API (seeded admin `admin`). Register and invite
+  bonuses are paid from Step 4. Chat 2 can now build `/me`, nickname, password change, inbox, notices, complaints, invites.
