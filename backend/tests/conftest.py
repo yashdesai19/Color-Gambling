@@ -10,6 +10,7 @@ At the start of every run the slot's database is created if missing, then reset 
 
 Helpers for both chats: tests/factories.py (register players, create and log in admins), plus two probe routes
 on the test app: GET /__test__/whoami (player token) and GET /__test__/admin-whoami (admin token).
+Tests that change settings or content use the `restore_settings` fixture (puts the game.js defaults back).
 """
 
 import asyncio
@@ -47,6 +48,7 @@ os.environ["DATABASE_URL"] = TEST_DB
 os.environ["REDIS_URL"] = TEST_REDIS
 os.environ["ENV"] = "test"
 os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing in tests
+os.environ["EVENTS_PREFIX"] = f"test-{SLOT}"  # pub/sub channels are shared by all Redis dbs: keep tests apart
 
 import pytest
 import redis
@@ -123,3 +125,20 @@ async def app():
 async def client(app):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture
+async def restore_settings(app):
+    """Use in any test that changes settings or content: afterwards the game.js defaults are back."""
+    from sqlalchemy import delete
+
+    from app.core.db import get_sessionmaker
+    from app.core.redis import get_redis
+    from app.models import ContentRow, SettingRow
+    from app.services.settings import CONTENT_CACHE, SETTINGS_CACHE
+
+    yield
+    async with get_sessionmaker()() as session, session.begin():
+        await session.execute(delete(SettingRow))
+        await session.execute(delete(ContentRow))
+    await get_redis().delete(SETTINGS_CACHE, CONTENT_CACHE)

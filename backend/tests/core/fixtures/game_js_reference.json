@@ -1,0 +1,129 @@
+{
+  "source": "frontend/src/admin/legacy/game.js (frozen copy of lib/game.js), generated 2026-12-10",
+  "settings": {
+    "fee": 0.02,
+    "lockSec": 30,
+    "dailyBonus": 1000,
+    "inviteBonus": 200,
+    "signBase": 40,
+    "signStep": 10,
+    "signMax": 200,
+    "freeDraws": 1,
+    "drawPerBets": 5,
+    "minBet": 10,
+    "maxBet": 100000,
+    "envelopeMin": 10,
+    "multColor": 2,
+    "multColorHalf": 1.5,
+    "multViolet": 4.5,
+    "multNumber": 9,
+    "maintenance": false,
+    "vipLevels": [
+      0,
+      1000,
+      10000,
+      50000,
+      200000,
+      1000000
+    ],
+    "alertBigWin": 5000,
+    "alertBetsPerPeriod": 20,
+    "rooms": {
+      "sky": {
+        "name": "Sky",
+        "enabled": true
+      },
+      "ember": {
+        "name": "Ember",
+        "enabled": true
+      },
+      "ocean": {
+        "name": "Ocean",
+        "enabled": true
+      },
+      "nova": {
+        "name": "Nova",
+        "enabled": true
+      }
+    }
+  },
+  "content": {
+    "welcomeTitle": "Welcome Back",
+    "welcomeSub": "Play · Predict · Win coins",
+    "bannerTitle": "ColorRush",
+    "bannerSub": "New round every 3 minutes",
+    "howToExtra": "",
+    "privacy": "We store your mobile number and game history only to run your account. We never sell your data.",
+    "risk": "ColorRush is free-to-play. Coins are virtual, have no monetary value, cannot be purchased and cannot be withdrawn. Results are random; past results do not predict future rounds.",
+    "support": "Service: 10:00~17:00, Mon~Fri · about 1~5 business days"
+  },
+  "roundSec": 180,
+  "rounds": [
+    {
+      "ts": 0,
+      "period": "19700101111",
+      "startsAt": 0,
+      "endsAt": 180000
+    },
+    {
+      "ts": 1796884200000,
+      "period": "20261210241",
+      "startsAt": 1796884200000,
+      "endsAt": 1796884380000
+    },
+    {
+      "ts": 1796927399999,
+      "period": "20261210480",
+      "startsAt": 1796927220000,
+      "endsAt": 1796927400000
+    },
+    {
+      "ts": 1796927400000,
+      "period": "20261211001",
+      "startsAt": 1796927400000,
+      "endsAt": 1796927580000
+    },
+    {
+      "ts": 1796927579999,
+      "period": "20261211001",
+      "startsAt": 1796927400000,
+      "endsAt": 1796927580000
+    },
+    {
+      "ts": 1796927580000,
+      "period": "20261211002",
+      "startsAt": 1796927580000,
+      "endsAt": 1796927760000
+    },
+    {
+      "ts": 1798741799999,
+      "period": "20261231480",
+      "startsAt": 1798741620000,
+      "endsAt": 1798741800000
+    },
+    {
+      "ts": 1798741800000,
+      "period": "20270101001",
+      "startsAt": 1798741800000,
+      "endsAt": 1798741980000
+    },
+    {
+      "ts": 1709145000000,
+      "period": "20240229001",
+      "startsAt": 1709145000000,
+      "endsAt": 1709145180000
+    },
+    {
+      "ts": 1765400000000,
+      "period": "20251211048",
+      "startsAt": 1765399860000,
+      "endsAt": 1765400040000
+    },
+    {
+      "ts": 1797000000123,
+      "period": "20261211404",
+      "startsAt": 1796999940000,
+      "endsAt": 1797000120000
+    }
+  ]
+}

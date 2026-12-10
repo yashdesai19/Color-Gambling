@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
@@ -66,6 +67,19 @@ _HTTP_CODES = {
 }
 
 
+def _first_error_message(errors: list[dict[str, Any]], skip: tuple[str, ...] = ()) -> str:
+    first = errors[0] if errors else {}
+    field = ".".join(str(p) for p in first.get("loc", ()) if p not in skip)
+    msg = first.get("msg", "Invalid request")
+    return f"{field}: {msg}" if field else msg
+
+
+def invalid(exc: ValidationError) -> AppError:
+    """Turn a Pydantic error raised inside a service into the same 422 a bad request body gets."""
+    errors = jsonable_encoder(exc.errors(include_url=False, include_context=False))
+    return AppError(_first_error_message(errors), code="VALIDATION_ERROR", status=422, details={"errors": errors})
+
+
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def app_error(_: Request, exc: AppError) -> JSONResponse:
@@ -74,13 +88,8 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         errors = jsonable_encoder(exc.errors())
-        first = errors[0] if errors else {}
-        field = ".".join(str(p) for p in first.get("loc", []) if p not in ("body", "query", "path", "header"))
-        msg = first.get("msg", "Invalid request")
-        return JSONResponse(
-            error_body("VALIDATION_ERROR", f"{field}: {msg}" if field else msg, {"errors": errors}),
-            status_code=422,
-        )
+        message = _first_error_message(errors, skip=("body", "query", "path", "header"))
+        return JSONResponse(error_body("VALIDATION_ERROR", message, {"errors": errors}), status_code=422)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:

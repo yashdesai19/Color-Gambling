@@ -35,13 +35,12 @@ def from_ms(ms: int) -> datetime:
 
 # Timestamps travel as integer epoch milliseconds (UTC), like Date.now() in the frontend.
 # Requests may send epoch ms as well: Pydantic reads integers above 2e10 as milliseconds.
-EpochMs = Annotated[datetime, PlainSerializer(to_ms, return_type=int)]
+EpochMs = Annotated[datetime, PlainSerializer(to_ms, return_type=int, when_used="json")]
 
 # Coins travel as JSON numbers with at most 2 decimals; the server does all maths in Decimal.
-Coins = Annotated[Decimal, Field(max_digits=18, decimal_places=2), PlainSerializer(float, return_type=float)]
-PositiveCoins = Annotated[
-    Decimal, Field(gt=0, max_digits=18, decimal_places=2), PlainSerializer(float, return_type=float)
-]
+AsNumber = PlainSerializer(float, return_type=float, when_used="json")
+Coins = Annotated[Decimal, Field(max_digits=18, decimal_places=2), AsNumber]
+PositiveCoins = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=2), AsNumber]
 
 
 class Page[T](ApiModel):

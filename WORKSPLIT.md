@@ -35,8 +35,8 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 |---|---|---|---|---|
 | 1 | Setup: Docker, DB, Alembic, health, tests | Chat 1 | done | |
 | 2 | Auth: player + admin login, JWT, mock OTP, admin roles | Chat 1 | **done** | `/me`, nickname, password change, inbox, notices, complaints, invite list |
-| 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | next | settings-based checks, IST-day features |
-| 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | todo | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
+| 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | **done** | settings-based checks, IST-day features |
+| 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | next | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | todo | bets, orders, round current/history/trend/search, WebSocket |
 | 6 | Player APIs | Chat 2 | todo | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | todo | |
@@ -58,7 +58,7 @@ Edit only your own files. Need a change somewhere else? Add a change request.
 | `app/main.py`, `app/core/**`, `app/models/**`, `alembic/**` | `app/api/player/**` (REST and WebSocket) |
 | `app/api/health.py`, `deps.py`, `auth.py`, `public.py`, `app/api/admin/**` | `app/services/player/**` |
 | `app/services/*.py` (ledger, game, fairness, rounds, bets, scheduler, settings, otp, events), `app/services/admin/**` | `app/schemas/player/**` |
-| `app/schemas/common.py`, `app/schemas/auth.py`, `app/schemas/admin/**`, `app/permissions.py` | `tests/player/**` |
+| `app/schemas/common.py`, `auth.py`, `settings.py`, `app/schemas/admin/**`, `app/permissions.py` | `tests/player/**` |
 | `tests/conftest.py`, `tests/factories.py`, `tests/core/**`, `tests/admin/**` | |
 | `pyproject.toml`, `Dockerfile`, `docker-compose*.yml`, `docker/**`, `.env.example`, `Makefile`, `README.md` | |
 
@@ -109,6 +109,7 @@ Don't rewrite the other chat's parts.
 
 Helpers: `tests/factories.py` (`register`, `login`, `new_mobile`, `create_admin`, `admin_login`) and two probe routes on
 the test app, `GET /__test__/whoami` (player token) and `GET /__test__/admin-whoami` (admin token).
+Tests that change settings or content must use the `restore_settings` fixture: afterwards the defaults are back.
 
 Run from `backend/`. Each run resets only its own slot's database. Both chats may run the whole suite; put new tests in your own
 folder. Lint: `.venv/Scripts/ruff check app tests`.
@@ -173,6 +174,19 @@ Limits: OTP send 1 per minute and 5 per hour per mobile; 10 failed logins per mo
 and IP), then 429. Wrong mobile and wrong password give the same `INVALID_CREDENTIALS` error. Disabled accounts get
 403 `ACCOUNT_DISABLED`, also on requests with a token issued before they were disabled.
 
+### Settings and content endpoints (Chat 1, Step 3: done)
+
+| Method + path | Who | Notes |
+|---|---|---|
+| `GET /api/settings` | public | `fee, lockSec, dailyBonus, inviteBonus, signBase, signStep, signMax, freeDraws, drawPerBets, minBet, maxBet,
+  envelopeMin, multColor, multColorHalf, multViolet, multNumber, maintenance, vipLevels, rooms{sky,ember,ocean,nova: {name, enabled}},
+  roundSec, roundsPerDay`. Same keys and defaults as `game.js` |
+| `GET /api/content` | public | `welcomeTitle, welcomeSub, bannerTitle, bannerSub, howToExtra, privacy, risk, support` |
+| `GET`/`PUT /api/admin/settings` | Settings section (super) | PUT sends only what changes; `rooms` may be partial. Response `{settings, defaults, rtp}` |
+| `GET`/`PUT /api/admin/content` | Content section (super, manager) | PUT sends only what changes. Response `{content, defaults}` |
+
+A save publishes `settings_changed` or `content_changed` on the all-users channel; clients then re-fetch.
+
 ### Core functions Chat 2 can call (Chat 1 builds them; the step says when)
 
 | Module | Function | Step |
@@ -180,15 +194,15 @@ and IP), then 429. Wrong mobile and wrong password give the same `INVALID_CREDEN
 | `app.api.deps` | `DbSession`, `CurrentUser`, `CurrentAdmin`, `require(section, write=)`, `Client` (IP + user agent) | 2 |
 | `app.core.security` | `await hash_password(pw)`, `await verify_password(pw, hash)` (bcrypt runs in a worker thread) | 2 |
 | `app.core.ratelimit` | `await hit(key, limit, window_sec)` raises `RateLimited`; `check_failures`, `record_failure`, `clear_failures` | 2 |
-| `app.core.periods` | `ROUND_SEC`, `round_at(dt) -> RoundWindow(period, starts_at, ends_at)`, `ist_day(dt) -> date` | 3 |
-| `app.services.settings` | `await get_game_settings(session) -> GameSettings`, `await get_content(session) -> dict` | 3 |
+| `app.core.periods` | `ROUND_SEC`, `ROUNDS_PER_DAY`, `IST`, `round_at(dt) -> RoundWindow` (`period, day, index, starts_at, ends_at, lock_at(sec), next()`), `parse_period(str)` (ValueError if invalid), `ist_day(dt) -> date`; times must be timezone-aware | 3 |
+| `app.services.settings` | `await get_game_settings() -> GameSettings`, `await get_content() -> SiteContent`. No session argument: they use Redis or their own short DB session, so they are safe anywhere. Python attributes are snake_case (`s.daily_bonus`, `s.rooms["sky"].enabled`), JSON is camelCase | 3 |
 | `app.services.ledger` | `await move_coins(session, user_id, delta, type, ref="", admin_id=None) -> Decimal` (new balance), raises `InsufficientBalance` | 4 |
 | `app.services.game` | `colors_of(n)`, `payout_for(selection, amount, result, fee, mult)`, `vip_of(total_staked, levels)` | 5 |
 | `app.services.bets` | `await place_bet(session, user_id, room, selection, amount, period=None) -> Bet` (checks maintenance, room, min/max and lock window; debits the stake) | 5 |
 | `app.services.rounds` | `await current_round(session, room)`, `public_view(round)` (adds `serverSeed` only after settle or void) | 5 |
-| `app.services.events` | `await publish_room(room, event)`, `publish_user(user_id, event)`, `publish_all(event)` | 5 |
+| `app.services.events` | `await publish_room(room, event)`, `publish_user(user_id, event)`, `publish_all(event)`; channel names from `room_channel(room)`, `user_channel(id)`, `all_channel()`. Publish only after commit | 3 |
 
-Steps 1-2 are built. `CurrentUser` is a detached snapshot loaded in its own session, so your `DbSession` is still unused and
+Steps 1-3 are built. `CurrentUser` is a detached snapshot loaded in its own session, so your `DbSession` is still unused and
 `async with session.begin():` works; to change the user row, load it again inside your transaction
 (`await session.get(User, user.id, with_for_update=True)`). Also available: `app.core.errors` (`AppError`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`) and
 `app.schemas.common` (`ApiModel`, `EpochMs`, `Coins`, `PositiveCoins`, `Page`, `PageParams`, `to_ms`, `from_ms`).
@@ -211,7 +225,9 @@ Rules for using them:
 
 ### WebSocket events
 
-Chat 1 publishes JSON events to Redis pub/sub; Chat 2's `/ws/{room}` forwards them to the right sockets. The socket also
+Chat 1 publishes JSON events to Redis pub/sub; Chat 2's `/ws/{room}` forwards them to the right sockets.
+Channel names start with `EVENTS_PREFIX` (`ev` in dev and prod, `test-<slot>` in tests, because pub/sub is shared by
+every Redis db). Never hard-code them: subscribe with `events.room_channel(room)`, `user_channel(id)`, `all_channel()`. The socket also
 sends `hello` on connect and a `tick` every second, computed from `round_at()`.
 
 | Channel | `type` | Fields |
@@ -225,7 +241,7 @@ sends `hello` on connect and a `tick` every second, computed from `round_at()`.
 | | `message_new` | `id, title` (targeted messages) |
 | | `force_logout` | (none) |
 | `ev:all` | `message_new` | `id, title` (messages to all users) |
-| | `notice_new`, `settings_changed` | (none) |
+| | `notice_new`, `settings_changed`, `content_changed` | (none) |
 | sent by the socket itself | `hello` | `serverNow, room, period, endsAt, lockAt, seedHash` |
 | | `tick` | `serverNow, period, endsAt, lockAt` |
 
@@ -241,6 +257,8 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   schema helpers, dev API with auto-reload, admin panel on its own entry with a frozen copy of the mock.
 - 2026-12-10, Chat 1: Step 2 done. Player + admin auth live on the dev API (seeded admin `admin`). Register and invite
   bonuses are paid from Step 4. Chat 2 can now build `/me`, nickname, password change, inbox, notices, complaints, invites.
+- 2026-12-10, Chat 1: Step 3 done. Settings + content in the DB with game.js defaults, cached in Redis, public and admin
+  endpoints, period helpers (checked against game.js), events module. Changed: `get_game_settings()` takes no session.
 - 2026-12-10, Chat 2: Phase 1 done. Vite proxy `/api`, `/ws` -> :8010. `src/lib/api.js` (player tokens in `cr_player_auth`,
   one refresh at a time across tabs), `src/lib/useRoomSocket.js` (reconnect, server-time sync; `/ws` closes with code 4401
   for a bad token). `AppState.jsx` runs the mock by default, the API with `VITE_DATA=api` in `frontend/.env.local`.

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # "sms": real codes stored in Redis; connect an SMS gateway in app/services/otp.py.
     OTP_PROVIDER: Literal["mock", "sms"] = "mock"
 
+    # Redis pub/sub channels are shared by every Redis db, so each environment (and test slot) gets its own prefix.
+    EVENTS_PREFIX: str = "ev"
+
     ADMIN_SEED_USERNAME: str = "admin"
     ADMIN_SEED_PASSWORD: str = "admin123"
 
