@@ -1,0 +1,11 @@
+# DEV ONLY (docker compose merges this file automatically).
+# Mounts the code into the api container and reloads on change: no image rebuild for code edits.
+# Production / CI: docker compose -f docker-compose.yml up -d --build
+services:
+  api:
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"   # file events don't cross the Windows -> Docker mount
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app"]

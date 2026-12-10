@@ -1,0 +1,224 @@
+# WORKSPLIT: two chats, one codebase
+
+ColorRush is built by two Claude chats working **at the same time in this folder**.
+This file is the contract between them. Read it before changing anything, and keep it current.
+
+| | Chat 1: Core + Admin | Chat 2: Player |
+|---|---|---|
+| Builds | backend core (auth, settings, ledger, round engine), admin APIs, admin panel | player APIs, WebSocket, player frontend |
+| Started from | the original brief (Step 1 done there) | `CHAT2_PROMPT.md` |
+
+The user passes messages between the chats. Anything one chat needs from the other goes under
+**Change requests** at the end of this file.
+
+## Hard rules (both chats, never break)
+
+- Coins are virtual. No recharge/deposit, no withdrawal, no bank cards, no payment gateways,
+  no multi-level commission, no fake winner tickers.
+- Force result ("override") exists only when `ENV=dev`. It must be impossible in production.
+- Every coin change goes through `ledger.move_coins()` inside a DB transaction. Nothing else writes
+  `wallets.balance`. Balances never go negative; no double-spend.
+
+## Plan and status
+
+```
+            CHAT 1 (core + admin)                    CHAT 2 (player)
+Phase 1   Steps 2-5: auth, settings,            Frontend groundwork: API client,
+          ledger, round engine                  JWT storage, WebSocket hook, Vite proxy
+               | each finished step unlocks player APIs  ------------>
+Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 WebSocket
+          Step 9b admin panel -> admin API       Step 9a player pages -> API
+               +------------ Step 10: joint test run ----------+
+```
+
+| Step | What | Owner | Status | Unlocks for Chat 2 |
+|---|---|---|---|---|
+| 1 | Setup: Docker, DB, Alembic, health, tests | Chat 1 | done | |
+| 2 | Auth: player + admin login, JWT, mock OTP, admin roles | Chat 1 | next | `/me`, nickname, password change, inbox, notices, complaints, invite list |
+| 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | todo | settings-based checks, IST-day features |
+| 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | todo | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
+| 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | todo | bets, orders, round current/history/trend/search, WebSocket |
+| 6 | Player APIs | Chat 2 | todo | |
+| 7 | WebSocket `/ws/{room}` | Chat 2 | todo | |
+| 8 | Admin APIs | Chat 1 | todo | |
+| 9a | Player frontend on the API | Chat 2 | groundwork can start now | |
+| 9b | Admin frontend on the admin API | Chat 1 | todo | |
+| 10 | Tests: each chat for its own area, then one joint run | both | todo | |
+
+Chat 1 updates this table after each step.
+
+## File ownership
+
+Edit only your own files. Need a change somewhere else? Add a change request.
+
+### Backend (`backend/`)
+
+| Chat 1 | Chat 2 |
+|---|---|
+| `app/main.py`, `app/core/**`, `app/models/**`, `alembic/**` | `app/api/player/**` (REST and WebSocket) |
+| `app/api/health.py`, `deps.py`, `auth.py`, `public.py`, `app/api/admin/**` | `app/services/player/**` |
+| `app/services/*.py` (ledger, game, fairness, rounds, bets, scheduler, settings, otp, events), `app/services/admin/**` | `app/schemas/player/**` |
+| `app/schemas/common.py`, `app/schemas/admin/**`, `app/permissions.py` | `tests/player/**` |
+| `tests/conftest.py`, `tests/core/**`, `tests/admin/**` | |
+| `pyproject.toml`, `Dockerfile`, `docker-compose*.yml`, `docker/**`, `.env.example`, `Makefile`, `README.md` | |
+
+`app/api/player/__init__.py` explains how to add player routers. `main.py` already mounts them, so Chat 2 never edits `main.py`.
+
+### Frontend (`frontend/`)
+
+| Chat 1 | Chat 2 |
+|---|---|
+| `src/pages/Admin.jsx`, `src/admin/**` (including `src/admin/legacy/`), `src/admin.css` | everything else: `src/main.jsx`, `src/App.jsx`, `src/context/**`, `src/lib/**`, `src/components/**`, the other `src/pages/**`, `src/styles.css`, `index.html`, `vite.config.js`, `package.json` |
+
+- `main.jsx` mounts `#/admin` -> `src/admin/AdminApp.jsx` **outside** the player `AppProvider`. Keep that route as it is.
+- Until Step 9b the admin panel runs on a frozen copy of the old mock in `src/admin/legacy/`, so Chat 2 can change
+  `context/AppState.jsx` and `lib/game.js` freely. Player code never imports from `src/admin/`.
+- The admin login screen uses these global classes from `styles.css`: `app-admin`, `logo`, `muted`, `error`. Keep them.
+- Don't clear the browser storage keys `colorrush_db_v3` and `cr_admin` before Step 9b: the legacy admin mock uses them.
+- Tokens: player in `localStorage["cr_player_auth"]` (Chat 2), admin in `sessionStorage["cr_admin_auth"]` (Chat 1).
+- Chat 2 adds the Vite proxy (`/api` and `/ws` -> `http://localhost:8010`). The admin panel uses the same proxy.
+
+### Shared files
+
+`WORKSPLIT.md`, `HANDOFF.md`, root `.gitignore` and `.gitattributes`: either chat may add to them or update its own rows.
+Don't rewrite the other chat's parts.
+
+## Git (same folder, same branch `main`)
+
+- Commit only your own files, with explicit paths: `git add backend/app/api/player frontend/src/pages/Win.jsx`.
+- Never run `git add -A`, `git add .`, `git commit -a`, `git checkout -- <path>`, `git restore`, `git reset --hard`,
+  `git stash` or `git clean`: they touch the other chat's uncommitted work.
+- Commit after each finished step, when tests pass. Message prefix: `core:` or `admin:` (Chat 1), `player:` (Chat 2).
+- Don't push unless the user asks.
+
+## Database and migrations
+
+- Only Chat 1 changes `app/models/` or creates Alembic migrations. Chat 2 asks with a change request.
+- All 23 tables already exist (initial migration); their columns are in `app/models/`.
+- After a new migration, Chat 1 runs `docker compose exec api alembic upgrade head` for the dev database.
+  Tests migrate their own database automatically.
+
+## Tests (separate databases, so the chats never wipe each other)
+
+| | Chat 1 | Chat 2 |
+|---|---|---|
+| Slot | `admin` (default) | `player` |
+| Test database / Redis db | `colorrush_test` / 1 | `colorrush_test_player` / 2 |
+| PowerShell | `.venv\Scripts\python -m pytest -q` | `$env:TEST_SLOT='player'; .venv\Scripts\python -m pytest -q` |
+| Git Bash | `.venv/Scripts/python -m pytest -q` | `TEST_SLOT=player .venv/Scripts/python -m pytest -q` |
+
+Run from `backend/`. Each run resets only its own slot's database. Both chats may run the whole suite; put new tests in your own
+folder. Lint: `.venv/Scripts/ruff check app tests`.
+
+## Dev environment (shared)
+
+| Service | Where | Notes |
+|---|---|---|
+| Postgres | `localhost:5442` | dev database `colorrush` is shared: don't wipe it |
+| Redis | `localhost:6390` | db 0 = app (shared) |
+| API | http://localhost:8010, docs at `/api/docs` | `docker compose up -d` in `backend/`. Code is mounted and reloads on save; rebuild (`docker compose up -d --build`) only after `pyproject.toml` changes |
+| Frontend | http://localhost:5173 | `npm run dev` in `frontend/` |
+
+Ports 5433, 6380 and 8000 belong to another project on this machine.
+
+## API conventions (both chats)
+
+- **Paths:** REST under `/api`, admin under `/api/admin`, WebSocket at `/ws/{room}`.
+  Chat 1 owns `/api/auth/*`, `/api/admin/*`, `/api/health`, `/api/settings`, `/api/content`, `/api/rounds/verify`.
+  Chat 2 owns every other `/api/*` path and `/ws/*`.
+- **JSON keys:** camelCase, using the names the frontend already uses (`coins`, `createdAt`, `lockSec`, `minBet`).
+  Every model inherits `app.schemas.common.ApiModel`.
+- **Timestamps:** integer epoch milliseconds, UTC (`EpochMs`), like `Date.now()`.
+- **Coins:** JSON numbers with at most 2 decimals (`Coins`; `PositiveCoins` for request amounts). The server does all
+  maths in `Decimal`, never float.
+- **Selection:** `"teal"` (green), `"amber"` (red), `"indigo"` (violet), or an integer `0`-`9`.
+- **Period:** string `"YYYYMMDDNNN"` (IST day + round 001-480).
+- **Errors:** HTTP status + `{"error": {"code": "INSUFFICIENT_BALANCE", "message": "Insufficient balance", "details": {}}}`.
+  Raise `AppError` or a subclass from `app.core.errors`. `message` is plain English the frontend shows as is.
+  Common codes: `VALIDATION_ERROR` 422, `UNAUTHORIZED` 401, `TOKEN_EXPIRED` 401, `FORBIDDEN` 403, `ACCOUNT_DISABLED` 403,
+  `NOT_FOUND` 404, `CONFLICT` 409, `RATE_LIMITED` 429, `MAINTENANCE` 503, `INSUFFICIENT_BALANCE` 400, `BET_LIMIT` 400,
+  `ROOM_CLOSED` 409, `BETTING_LOCKED` 409, `ALREADY_CLAIMED` 409.
+- **Lists:** `?page=1&size=25` (size 1-100) -> `{"items": [...], "total": 123, "page": 1, "size": 25}`
+  (`Page[T]`, `PageParams`). Admin tables also take `?sort=createdAt&dir=desc`.
+- **Auth:** header `Authorization: Bearer <accessToken>`. Access token 15 min, refresh token 30 days. Every refresh returns
+  a new pair and invalidates the old refresh token; reusing an old one logs the user out everywhere. On `401 TOKEN_EXPIRED`,
+  refresh once and retry. Player and admin tokens are not interchangeable. WebSocket: `/ws/{room}?token=<accessToken>` (optional).
+
+### Auth endpoints (Chat 1, Step 2)
+
+| Method + path | Body | Response |
+|---|---|---|
+| `POST /api/auth/otp/send` | `{mobile, purpose: "register" or "forgot"}` | 204. Dev: nothing is sent and any 4-6 digit code passes |
+| `POST /api/auth/register` | `{mobile, password, otp, inviteCode?}` | 201 tokens |
+| `POST /api/auth/login` | `{mobile, password}` | 200 tokens |
+| `POST /api/auth/forgot` | `{mobile, otp, newPassword}` | 204 |
+| `POST /api/auth/refresh` | `{refreshToken}` | 200 tokens |
+| `POST /api/auth/logout` | `{refreshToken}` | 204 |
+
+Tokens: `{"accessToken": "...", "refreshToken": "...", "expiresIn": 900}`. Mobile is 10 digits; password at least 6 characters.
+After login or register the frontend calls `GET /api/me` (Chat 2).
+
+### Core functions Chat 2 can call (Chat 1 builds them; the step says when)
+
+| Module | Function | Step |
+|---|---|---|
+| `app.api.deps` | `DbSession`, `CurrentUser` (annotated dependencies; reject disabled users and stale tokens) | 2 |
+| `app.core.security` | `hash_password(pw)`, `verify_password(pw, hash)` | 2 |
+| `app.core.ratelimit` | `await hit(key, limit, window_sec)`, raises `RateLimited` | 2 |
+| `app.core.periods` | `ROUND_SEC`, `round_at(dt) -> RoundWindow(period, starts_at, ends_at)`, `ist_day(dt) -> date` | 3 |
+| `app.services.settings` | `await get_game_settings(session) -> GameSettings`, `await get_content(session) -> dict` | 3 |
+| `app.services.ledger` | `await move_coins(session, user_id, delta, type, ref="", admin_id=None) -> Decimal` (new balance), raises `InsufficientBalance` | 4 |
+| `app.services.game` | `colors_of(n)`, `payout_for(selection, amount, result, fee, mult)`, `vip_of(total_staked, levels)` | 5 |
+| `app.services.bets` | `await place_bet(session, user_id, room, selection, amount, period=None) -> Bet` (checks maintenance, room, min/max and lock window; debits the stake) | 5 |
+| `app.services.rounds` | `await current_round(session, room)`, `public_view(round)` (adds `serverSeed` only after settle or void) | 5 |
+| `app.services.events` | `await publish_room(room, event)`, `publish_user(user_id, event)`, `publish_all(event)` | 5 |
+
+Already available now: `app.core.errors` (`AppError`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`) and
+`app.schemas.common` (`ApiModel`, `EpochMs`, `Coins`, `PositiveCoins`, `Page`, `PageParams`, `to_ms`, `from_ms`).
+
+Rules for using them:
+
+- Call `move_coins()` inside `async with session.begin():`, in the same transaction as the row change it belongs to.
+  Never touch `wallets` directly.
+- Never return `rounds.server_seed` for a round that isn't settled or void. Use `public_view()`.
+- Rows both chats touch change state only through a conditional update (`UPDATE ... WHERE status = 'waiting' ... RETURNING ...`),
+  and coins move only if a row came back:
+  - **bets:** Chat 2 inserts only through `place_bet()`. Settle, refund and void belong to Chat 1.
+  - **envelopes:** `waiting -> claimed` (Chat 2) or `waiting -> revoked` with refund (Chat 1).
+  - **gift codes:** Chat 1 creates, enables and disables them. Chat 2 redeems: raise `used_count` only while the code is active,
+    not expired and under `max_uses`, and insert `gift_redemptions`, all in one transaction.
+  - **complaints:** Chat 2 creates them (`wait`); Chat 1 replies, completes and reopens.
+  - **messages, notices:** Chat 1 creates them; Chat 2 reads them and marks them read/seen (`ON CONFLICT DO NOTHING`).
+  - **users:** Chat 2 changes nickname and password; Chat 1 changes `disabled`, `tags`, `note`, `token_version`.
+- Register and invite bonuses are paid from Step 4 (they need the ledger).
+
+### WebSocket events
+
+Chat 1 publishes JSON events to Redis pub/sub; Chat 2's `/ws/{room}` forwards them to the right sockets. The socket also
+sends `hello` on connect and a `tick` every second, computed from `round_at()`.
+
+| Channel | `type` | Fields |
+|---|---|---|
+| `ev:room:{room}` | `round_new` | `room, period, seedHash, startsAt, endsAt, lockAt` |
+| | `round_locked` | `room, period` |
+| | `result` | `room, period, result, colors, serverSeed, seedHash` |
+| | `round_void` | `room, period` |
+| `ev:user:{userId}` | `balance` | `coins, delta, reason` (reason = ledger type) |
+| | `bet_settled` | `betId, room, period, status, payout, result` |
+| | `message_new` | `id, title` (targeted messages) |
+| | `force_logout` | (none) |
+| `ev:all` | `message_new` | `id, title` (messages to all users) |
+| | `notice_new`, `settings_changed` | (none) |
+| sent by the socket itself | `hello` | `serverNow, room, period, endsAt, lockAt, seedHash` |
+| | `tick` | `serverNow, period, endsAt, lockAt` |
+
+## Change requests (Chat 2 -> Chat 1)
+
+Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks it done.
+
+- (none yet)
+
+## Log
+
+- 2026-12-10, Chat 1: Step 1 done. Split set up: git repo, test slots, admin/player route packages, shared error and
+  schema helpers, dev API with auto-reload, admin panel on its own entry with a frozen copy of the mock.
