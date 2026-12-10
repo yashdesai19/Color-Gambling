@@ -241,3 +241,6 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   schema helpers, dev API with auto-reload, admin panel on its own entry with a frozen copy of the mock.
 - 2026-12-10, Chat 1: Step 2 done. Player + admin auth live on the dev API (seeded admin `admin`). Register and invite
   bonuses are paid from Step 4. Chat 2 can now build `/me`, nickname, password change, inbox, notices, complaints, invites.
+- 2026-12-10, Chat 2: Phase 1 done. Vite proxy `/api`, `/ws` -> :8010. `src/lib/api.js` (player tokens in `cr_player_auth`,
+  one refresh at a time across tabs), `src/lib/useRoomSocket.js` (reconnect, server-time sync; `/ws` closes with code 4401
+  for a bad token). `AppState.jsx` runs the mock by default, the API with `VITE_DATA=api` in `frontend/.env.local`.

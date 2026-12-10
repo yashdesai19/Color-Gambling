@@ -9,17 +9,23 @@ export default function LuckDraw() {
   const [rolling, setRolling] = useState(false);
   const [view, setView] = useState(null);
   const [won, setWon] = useState(null);
+  const [note, setNote] = useState('');
   const total = draws.reduce((s, d) => s + d.prize, 0);
   function start() {
     if (rolling || drawChances <= 0) return;
     setRolling(true);
+    const result = Promise.resolve(spin()); // the server picks the prize; the reel spins at least 1.8s
     const t = setInterval(() => setDigits(String(Math.floor(Math.random() * 100000)).padStart(5, '0')), 60);
-    setTimeout(() => {
+    setTimeout(async () => {
+      const res = await result;
       clearInterval(t);
-      const prize = spin();
-      setDigits(String(prize * 100).padStart(5, '0'));
-      setWon(prize);
       setRolling(false);
+      if (res.error) {
+        setDigits('00000');
+        return setNote(res.error);
+      }
+      setDigits(String(Math.round(res.prize * 100)).padStart(5, '0'));
+      setWon(res.prize);
     }, 1800);
   }
   return (
@@ -39,6 +45,7 @@ export default function LuckDraw() {
         </div>
       </div>
       {won !== null && <Dialog title="Congratulations" onClose={() => setWon(null)} actions={[{ label: 'OK', onClick: () => setWon(null) }]}><p>You won <b>{won}</b> coins!</p></Dialog>}
+      {note && <Dialog title="Notice" onClose={() => setNote('')} actions={[{ label: 'OK', onClick: () => setNote('') }]}><p>{note}</p></Dialog>}
       {view === 'record' && (
         <Dialog title="Lottery Record" onClose={() => setView(null)} actions={[{ label: 'CLOSE', onClick: () => setView(null) }]}>
           {draws.length === 0 ? <Empty /> : <table className="w-table"><tbody>{draws.slice(0, 30).map((d) => <tr key={d.at}><td>{new Date(d.at).toLocaleString('en-IN')}</td><td>+{d.prize}</td></tr>)}</tbody></table>}

@@ -32,10 +32,15 @@ export function AddComplaint() {
   const nav = useNavigate();
   const [f, setF] = useState({ type: 'Suggestion', outId: '', whatsapp: '', description: '' });
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  function submit() {
+  async function submit() {
+    if (busy) return;
     if (f.description.trim().length < 5) return setErr('Please describe the issue');
-    addComplaint(f);
+    setBusy(true);
+    const error = await addComplaint(f);
+    setBusy(false);
+    if (error) return setErr(error);
     nav('/complaints');
   }
   return (
@@ -48,7 +53,7 @@ export function AddComplaint() {
         <UField label="Description" as="textarea" value={f.description} onChange={set('description')} />
         <p className="muted">{content.support}</p>
         {err && <p className="error">{err}</p>}
-        <button className="ref-submit" onClick={submit}>Continue</button>
+        <button className="ref-submit" onClick={submit} disabled={busy}>Continue</button>
       </div>
     </div>
   );

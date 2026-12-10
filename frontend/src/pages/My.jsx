@@ -28,9 +28,8 @@ export default function My() {
   const invites = app.myInvites().length;
   const drawTotal = draws.reduce((s, d) => s + d.prize, 0);
   const flash = (m) => { setMsg(m); setTimeout(() => setMsg(''), 2500); };
-  function bonus() {
-    if (app.claimBonus()) return flash('Daily bonus added');
-    flash(`Next bonus in ~${Math.ceil(app.bonusReadyIn() / 3600000)}h`);
+  async function bonus() {
+    flash((await app.claimBonus()) || 'Daily bonus added');
   }
   const rows = [
     { k: 'signin', label: 'Sign In', go: () => setDlg('sign') },
@@ -74,7 +73,7 @@ export default function My() {
       </a>
       {msg && <div className="toast">{msg}</div>}
       {dlg === 'sign' && (
-        <Dialog title="Sign In" onClose={() => setDlg(null)} actions={[{ label: 'CANCEL', onClick: () => setDlg(null) }, { label: 'SIGN IN', disabled: signedToday, onClick: () => { flash(app.signIn() || 'Signed in!'); setDlg(null); } }]}>
+        <Dialog title="Sign In" onClose={() => setDlg(null)} actions={[{ label: 'CANCEL', onClick: () => setDlg(null) }, { label: 'SIGN IN', disabled: signedToday, onClick: async () => { setDlg(null); flash((await app.signIn()) || 'Signed in!'); } }]}>
           <p>Total：{sign.days} Days</p>
           <p>Today Rewards：{signedToday ? sign.today : 0} coins</p>
           <p>Total Rewards：{sign.total} coins</p>
@@ -87,7 +86,7 @@ export default function My() {
         </Dialog>
       )}
       {dlg === 'nick' && (
-        <Dialog title="Change Nick Name" onClose={() => setDlg(null)} actions={[{ label: 'CANCEL', onClick: () => setDlg(null) }, { label: 'CONFIRM', onClick: () => { app.setNickname(nick.trim().slice(0, 20)); setDlg(null); } }]}>
+        <Dialog title="Change Nick Name" onClose={() => setDlg(null)} actions={[{ label: 'CANCEL', onClick: () => setDlg(null) }, { label: 'CONFIRM', onClick: async () => { setDlg(null); const err = await app.setNickname(nick.trim().slice(0, 20)); if (err) flash(err); } }]}>
           <input className="d-input" placeholder="Nick Name" value={nick} onChange={(e) => setNick(e.target.value)} />
         </Dialog>
       )}
@@ -97,7 +96,7 @@ export default function My() {
         </Dialog>
       )}
       {dlg === 'logout' && (
-        <Dialog title="Confirm" onClose={() => setDlg(null)} actions={[{ label: 'CANCEL', onClick: () => setDlg(null) }, { label: 'YES', onClick: () => { app.logout(); nav('/login'); } }]}>
+        <Dialog title="Confirm" onClose={() => setDlg(null)} actions={[{ label: 'CANCEL', onClick: () => setDlg(null) }, { label: 'YES', onClick: async () => { await app.logout(); nav('/login'); } }]}>
           <p>Do you want to logout?</p>
         </Dialog>
       )}

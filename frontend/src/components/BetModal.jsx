@@ -9,14 +9,18 @@ export default function BetModal({ selection, round, locked, coins, onConfirm, o
   const [agree, setAgree] = useState(true);
   const [rule, setRule] = useState(false);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const total = contract * qty;
   const title = typeof selection === 'number' ? `Select ${selection}` : `Join ${selectionLabel(selection)}`;
 
-  function confirm() {
+  async function confirm() {
+    if (busy) return; // one order per tap
     if (locked) return setError('Betting is closed for this period');
     if (!agree) return setError('Please agree to the presale rule');
     if (total > coins) return setError('Insufficient balance');
-    const err = onConfirm(total);
+    setBusy(true);
+    const err = await onConfirm(total);
+    setBusy(false);
     if (err) setError(err);
   }
 
@@ -49,7 +53,7 @@ export default function BetModal({ selection, round, locked, coins, onConfirm, o
         </div>
         <div className="d-actions">
           <button onClick={onClose}>CANCEL</button>
-          <button onClick={confirm} disabled={locked}>CONFIRM</button>
+          <button onClick={confirm} disabled={locked || busy}>CONFIRM</button>
         </div>
       </div>
     </div>

@@ -9,7 +9,7 @@ const HISTORY = 480;
 const Trophy = ({ size = 22 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="#7d7d7d"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4 5 5 0 0 1-3 2.8V18h3v3H8v-3h3v-3.2A5 5 0 0 1 8 12a4 4 0 0 1-4-4V5h3zm-1 4v1a2 2 0 0 0 1 1.7V7zm12 0v2.7A2 2 0 0 0 19 8V7z" /></svg>;
 
 export default function Win() {
-  const { coins, now, bets, placeBet, claimBonus, bonusReadyIn, settings, db } = useApp();
+  const { coins, now, bets, placeBet, claimBonus, settings, db } = useApp();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const room = ROOMS.some((r) => r.id === params.get('room')) ? params.get('room') : ROOMS[0].id;
@@ -31,14 +31,13 @@ export default function Win() {
 
   const flash = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2000); };
   const open = (sel) => { if (!locked) setSelection(sel); };
-  function confirm(amount) {
-    const err = placeBet({ room, round, selection, amount });
+  async function confirm(amount) {
+    const err = await placeBet({ room, round, selection, amount });
     if (!err) { setSelection(null); flash(`Success: ${fmt(amount)} on ${selectionLabel(selection)}`); }
     return err;
   }
-  function bonus() {
-    if (claimBonus()) return flash('Daily bonus added');
-    flash(`Next bonus in ~${Math.ceil(bonusReadyIn() / 3600000)}h`);
+  async function bonus() {
+    flash((await claimBonus()) || 'Daily bonus added');
   }
   const numStyle = (n) => {
     if (locked) return undefined;

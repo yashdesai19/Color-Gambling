@@ -25,11 +25,15 @@ export default function Login() {
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  function submit(e) {
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
     e.preventDefault();
+    if (busy) return;
     if (!/^\d{10}$/.test(mobile)) return setError('Please enter a valid mobile number');
     if (password.length < 6) return setError('Password must be at least 6 characters');
-    const err = login(mobile); // mock — backend will verify credentials
+    setBusy(true);
+    const err = await login(mobile, password);
+    setBusy(false);
     if (err) return setError(err);
     nav('/win');
   }
@@ -40,7 +44,7 @@ export default function Login() {
         <Field icon={<PhoneIcon />} inputMode="numeric" maxLength={10} placeholder="Mobile Number" value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))} />
         <Field icon={<KeyIcon />} type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <p className="error center">{error}</p>}
-        <button className="ref-submit" type="submit">Login</button>
+        <button className="ref-submit" type="submit" disabled={busy}>Login</button>
         <div className="ref-links">
           <Link className="ref-small" to="/register">Register</Link>
           <Link className="ref-small" to="/forgot">Forgot Password?</Link>
