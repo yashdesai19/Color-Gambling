@@ -8,10 +8,10 @@
 import { api, ApiError, auth } from './api.js';
 
 export const READY = {
-  auth: true, //       Step 2 (Chat 1). Contract is fixed; the server answers 404 until it lands
-  settings: false, //  Step 3 (Chat 1): GET /api/settings, GET /api/content
-  me: false, //        Step 6: profile, nickname, password
-  social: false, //    Step 6: messages, notices, complaints, invites
+  auth: true, //       Step 2 (Chat 1)
+  settings: true, //   Step 3 (Chat 1): GET /api/settings, GET /api/content
+  me: true, //         Step 6a: profile, nickname, password
+  social: true, //     Step 6a: messages, notices, complaints, invites
   rewards: false, //   Step 6 after Step 4: daily bonus, sign-in, luck draw
   envelopes: false, // Step 6 after Step 4: red envelopes, gift codes
   bets: false, //      Step 6 after Step 5: bets, orders
@@ -53,10 +53,12 @@ export const publicApi = {
 export const meApi = {
   get: gate('me', () => api.get('/api/me')),
   setNickname: gate('me', (nickname) => api.patch('/api/me', { nickname })),
+  /** 204 today; once change request 1 lands, 200 with a new token pair (other sessions end). */
   changePassword: gate('me', (oldPassword, newPassword) => api.post('/api/me/password', { oldPassword, newPassword })),
 };
 
 export const socialApi = {
+  /** { items, total, page, size, unread } */
   messages: gate('social', (q) => api.get('/api/messages', { query: q })),
   readMessage: gate('social', (id) => api.post(`/api/messages/${id}/read`)),
   notices: gate('social', () => api.get('/api/notices')),

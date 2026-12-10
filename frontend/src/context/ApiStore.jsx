@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { auth, errorText } from '../lib/api.js';
 import { authApi, betsApi, envelopesApi, meApi, publicApi, READY, rewardsApi, socialApi } from '../lib/endpoints.js';
 import { DEFAULT_CONTENT, DEFAULT_SETTINGS, ROOMS, SETTINGS, applySettings, setOverrides } from '../lib/game.js';
@@ -9,32 +9,36 @@ import { useRoomSocket, useServerNow } from '../lib/useRoomSocket.js';
  * not care which one runs. Parts whose endpoints are not READY yet (lib/endpoints.js) show empty data, and their
  * actions return "This feature is not connected yet".
  *
- * Planned Step 6 convention: every response that changes coins carries the new balance as `coins`.
+ * Server data is loaded on login and again whenever the tab comes back into view; from Step 7 the WebSocket
+ * events (balance, message_new, settings_changed, ...) keep it fresh.
+ * Step 6 convention: every response that changes coins carries the new balance as `coins`.
  */
 
 const DAY = 86400000;
+const LIST_SIZE = 100; // pages page through these lists on the client (usePaged)
 const istDay = (t) => new Date(t + 5.5 * 3600000).toISOString().slice(0, 10);
 const NO_DB = { overrides: {}, users: {}, envelopes: [] }; // Win/Trend still read db.overrides until Phase 2
+const EMPTY_INBOX = { items: [], unread: 0 };
+const EMPTY_INVITES = { items: [], total: 0 };
 
 const EMPTY_PROFILE = {
-  mobile: '', nickname: '', coins: 0, createdAt: 0, lastLogin: 0, disabled: false, invitedBy: null,
-  bets: [], lastBonus: 0, sign: { days: 0, last: 0, total: 0, today: 0 },
-  redeemed: [], complaints: [], draws: [], drawUsed: { day: '', count: 0 }, logins: [], tags: [], seenNotices: [],
+  id: null, mobile: '', nickname: '', inviteCode: '', coins: 0, totalStaked: 0, createdAt: 0, lastLogin: 0,
+  disabled: false, invitedBy: null, bets: [], lastBonus: 0, sign: { days: 0, last: 0, total: 0, today: 0 },
+  redeemed: [], draws: [], drawUsed: { day: '', count: 0 }, logins: [], tags: [], seenNotices: [],
 };
 
-// GET /api/me -> the profile shape the pages already use (planned Step 6 response).
-function fromMe(me) {
-  return {
-    mobile: me.mobile,
-    nickname: me.nickname ?? '',
-    coins: me.coins ?? 0,
-    createdAt: me.createdAt ?? 0,
-    lastLogin: me.lastLoginAt ?? 0,
-    lastBonus: me.lastBonusAt ?? 0,
-    sign: me.sign ?? EMPTY_PROFILE.sign,
-    drawChances: me.drawChances ?? 0,
-  };
-}
+// GET /api/me -> the profile shape the pages already use.
+const fromMe = (me) => ({
+  id: me.id,
+  mobile: me.mobile,
+  nickname: me.nickname ?? '',
+  inviteCode: me.inviteCode ?? '',
+  coins: me.coins ?? 0,
+  totalStaked: me.totalStaked ?? 0,
+  createdAt: me.createdAt ?? 0,
+  lastLogin: me.lastLoginAt ?? 0,
+  lastBonus: me.lastBonusAt ?? 0,
+});
 
 /** Run an API call; null on success, otherwise the message to show (same contract as the mock actions). */
 const ok = async (promise) => {
@@ -50,25 +54,54 @@ export function useApiStore() {
   const now = useServerNow();
   const [session, setSession] = useState(auth.get);
   const [profile, setProfile] = useState(null);
+  const [inbox, setInbox] = useState(EMPTY_INBOX);
+  const [notices, setNotices] = useState([]);
+  const [complaints, setComplaints] = useState([]);
+  const [invites, setInvites] = useState(EMPTY_INVITES);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [content, setContent] = useState(DEFAULT_CONTENT);
-  const [settingsVersion, setSettingsVersion] = useState(0);
+  const [publicTick, setPublicTick] = useState(0); // bump = reload settings + content
+  const [playerTick, setPlayerTick] = useState(0); // bump = reload the player's own data
   const [room, watchRoom] = useState(null);
+  const generation = useRef(0); // answers that arrive after a logout or user switch are dropped
 
   useEffect(() => auth.onChange(setSession), []);
   const who = session ? session.mobile ?? '' : null; // changes on login/logout, not on token refresh
 
   useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setPublicTick((t) => t + 1);
+      setPlayerTick((t) => t + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
+  useEffect(() => {
+    publicApi.settings().then(setSettings, () => {});
+    publicApi.content().then(setContent, () => {});
+  }, [publicTick]);
+
+  useEffect(() => { // a different player (or none): forget the previous one's data at once
+    generation.current += 1;
     setProfile(null);
-    if (who === null || !READY.me) return;
-    meApi.get().then((me) => setProfile(fromMe(me)), () => {});
+    setInbox(EMPTY_INBOX);
+    setNotices([]);
+    setComplaints([]);
+    setInvites(EMPTY_INVITES);
   }, [who]);
 
   useEffect(() => {
-    if (!READY.settings) return;
-    publicApi.settings().then(setSettings, () => {});
-    publicApi.content().then(setContent, () => {});
-  }, [settingsVersion]);
+    if (who === null) return;
+    const gen = generation.current;
+    const load = (call, apply) => call().then((r) => { if (generation.current === gen) apply(r); }, () => {});
+    load(meApi.get, (me) => setProfile(fromMe(me)));
+    load(() => socialApi.messages({ size: LIST_SIZE }), (p) => setInbox({ items: p.items, unread: p.unread }));
+    load(socialApi.notices, setNotices);
+    load(() => socialApi.complaints({ size: LIST_SIZE }), (p) => setComplaints(p.items));
+    load(() => socialApi.invites({ size: LIST_SIZE }), (p) => setInvites({ items: p.items, total: p.total }));
+  }, [who, playerTick]);
 
   const applyCoins = (res) => {
     if (typeof res?.coins === 'number') setProfile((p) => (p ? { ...p, coins: res.coins } : p));
@@ -81,8 +114,9 @@ export function useApiStore() {
     onEvent(ev) {
       if (ev.type === 'balance') applyCoins(ev);
       else if (ev.type === 'force_logout') authApi.logout();
-      else if (ev.type === 'settings_changed') setSettingsVersion((v) => v + 1);
-      // bet_settled, message_new, notice_new: Phase 2 reloads the lists they change.
+      else if (ev.type === 'settings_changed' || ev.type === 'content_changed') setPublicTick((t) => t + 1);
+      else if (ev.type === 'message_new' || ev.type === 'notice_new') setPlayerTick((t) => t + 1);
+      // bet_settled: Phase 2 reloads the orders.
     },
   });
 
@@ -104,10 +138,12 @@ export function useApiStore() {
     watchRoom,
     signedToday,
     drawChances: profile?.drawChances ?? 0,
-    notices: [],
-    popup: null,
-    inbox: [],
-    unread: 0,
+    notices,
+    popup: user ? notices.find((n) => n.type === 'popup' && !n.seen) ?? null : null,
+    inbox: inbox.items,
+    unread: inbox.unread,
+    complaints,
+    inviteCount: invites.total,
     content: { ...DEFAULT_CONTENT, ...content },
     settings: SETTINGS,
 
@@ -119,13 +155,22 @@ export function useApiStore() {
       await authApi.login(mobile, newPassword);
     })()),
     logout: () => authApi.logout(),
-    changePassword: (oldPassword, newPassword) => ok(meApi.changePassword(oldPassword, newPassword)),
+    changePassword: (oldPassword, newPassword) => ok(meApi.changePassword(oldPassword, newPassword).then((pair) => {
+      if (pair?.accessToken) auth.set(pair); // the server ended the other sessions and sent a pair for this device
+    })),
     setNickname: (nickname) => ok(meApi.setNickname(nickname).then((me) => setProfile(fromMe(me)))),
 
-    seeNotice(id) { socialApi.seeNotice(id).catch(() => {}); },
-    readMessage(id) { socialApi.readMessage(id).catch(() => {}); },
-    addComplaint: (c) => ok(socialApi.addComplaint(c)),
-    myInvites: () => [],
+    readMessage(id) {
+      if (!inbox.items.some((m) => m.id === id && !m.read)) return;
+      setInbox((box) => ({ items: box.items.map((m) => (m.id === id ? { ...m, read: true } : m)), unread: Math.max(0, box.unread - 1) }));
+      socialApi.readMessage(id).catch(() => setPlayerTick((t) => t + 1)); // resync if it did not stick
+    },
+    seeNotice(id) {
+      setNotices((list) => list.map((n) => (n.id === id ? { ...n, seen: true } : n)));
+      socialApi.seeNotice(id).catch(() => {});
+    },
+    addComplaint: (c) => ok(socialApi.addComplaint(c).then((created) => setComplaints((list) => [created, ...list]))),
+    myInvites: () => invites.items,
     claimInviteRewards() {},
 
     bonusReadyIn: () => (s.lastBonus ? Math.max(0, s.lastBonus + DAY - now) : 0),

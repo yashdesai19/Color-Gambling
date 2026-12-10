@@ -118,13 +118,18 @@ export function useMockStore() {
   const notices = (db.notices || []).filter((n) => n.active && (!n.startAt || n.startAt <= now) && (!n.endAt || n.endAt >= now));
   const seen = s.seenNotices || [];
   const popup = user ? notices.find((n) => n.type === 'popup' && !seen.includes(n.id)) : null;
-  const inbox = user ? (db.messages || []).filter((m) => m.to === '*' || m.to === user.mobile || (Array.isArray(m.to) && m.to.includes(user.mobile))) : [];
-  const unread = inbox.filter((m) => !(m.readBy || []).includes(s.mobile)).length;
+  const inbox = (user ? (db.messages || []).filter((m) => m.to === '*' || m.to === user.mobile || (Array.isArray(m.to) && m.to.includes(user.mobile))) : [])
+    .map((m) => ({ ...m, read: (m.readBy || []).includes(s.mobile) }));
+  const unread = inbox.filter((m) => !m.read).length;
+  const invites = user ? Object.values(db.users).filter((u) => u.invitedBy === s.mobile.slice(-6)) : [];
 
   const api = {
     ...s,
     mode: 'mock',
     user: user ? { mobile: user.mobile } : null,
+    inviteCode: s.mobile.slice(-6),
+    inviteCount: invites.length,
+    totalStaked: s.bets.reduce((t, b) => t + (b.status === 'void' ? 0 : b.amount), 0),
     db,
     setDb,
     now,
@@ -256,10 +261,7 @@ export function useMockStore() {
       return null;
     },
     myInvites() {
-      const code = s.mobile.slice(-6);
-      return Object.values(db.users)
-        .filter((u) => u.invitedBy === code)
-        .map((u) => ({ id: u.mobile.slice(-5), phone: u.mobile.replace(/(\d{2})\d{5}(\d{3})/, '$1*****$2'), at: u.createdAt }));
+      return invites.map((u) => ({ id: u.mobile.slice(-5), phone: u.mobile.replace(/(\d{2})\d{5}(\d{3})/, '$1*****$2'), at: u.createdAt }));
     },
     claimInviteRewards() {},
     spin() {

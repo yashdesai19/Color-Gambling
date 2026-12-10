@@ -6,9 +6,21 @@
 
 main.py already mounts both. Add one module per area (bets.py, orders.py, rewards.py, ...) and include
 its router here, for example `router.include_router(bets.router)`. Do not edit main.py.
+
+    me.py          GET/PATCH /api/me, POST /api/me/password
+    inbox.py       GET /api/messages, POST /api/messages/{id}/read, GET /api/notices, POST /api/notices/{id}/seen
+    complaints.py  GET/POST /api/complaints
+    invites.py     GET /api/invites
 """
 
 from fastapi import APIRouter
 
+from app.api.player import complaints, inbox, invites, me
+
 router = APIRouter(prefix="/api")
+router.include_router(me.router)
+router.include_router(inbox.router)
+router.include_router(complaints.router)
+router.include_router(invites.router)
+
 ws_router = APIRouter()

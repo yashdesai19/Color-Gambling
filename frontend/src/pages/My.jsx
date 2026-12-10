@@ -19,13 +19,12 @@ const Right = () => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
 
 export default function My() {
   const app = useApp();
-  const { user, coins, sign, signedToday, draws, nickname, notices, unread, bets } = app;
-  const vip = vipOf(bets.reduce((s, b) => s + (b.status === 'void' ? 0 : b.amount), 0));
+  const { user, coins, sign, signedToday, draws, nickname, notices, unread, totalStaked, inviteCount: invites } = app;
+  const vip = vipOf(totalStaked);
   const nav = useNavigate();
   const [dlg, setDlg] = useState(null);
   const [nick, setNick] = useState(nickname);
   const [msg, setMsg] = useState('');
-  const invites = app.myInvites().length;
   const drawTotal = draws.reduce((s, d) => s + d.prize, 0);
   const flash = (m) => { setMsg(m); setTimeout(() => setMsg(''), 2500); };
   async function bonus() {
@@ -47,7 +46,7 @@ export default function My() {
     <div className="m-page">
       <div className="m-info">
         <div className="m-user">
-          <button className="m-photo" onClick={() => setDlg('nick')}>{(nickname || user.mobile).slice(-1).toUpperCase()}</button>
+          <button className="m-photo" onClick={() => { setNick(nickname); setDlg('nick'); }}>{(nickname || user.mobile).slice(-1).toUpperCase()}</button>
           <ul><li>User：{nickname || `91${user.mobile}`}</li><li>ID：{user.mobile.slice(-5)} <span className="vip">VIP {vip}</span></li></ul>
           <button className="m-bell" onClick={() => setDlg('notice')}>
             {notices.length > 0 && <em className="m-dot" />}

@@ -38,10 +38,10 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | **done** | settings-based checks, IST-day features |
 | 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | next | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | todo | bets, orders, round current/history/trend/search, WebSocket |
-| 6 | Player APIs | Chat 2 | todo | |
+| 6 | Player APIs | Chat 2 | **6a done** (profile, inbox, notices, complaints, invites); rest after Steps 4-5 | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | todo | |
 | 8 | Admin APIs | Chat 1 | todo | |
-| 9a | Player frontend on the API | Chat 2 | groundwork can start now | |
+| 9a | Player frontend on the API | Chat 2 | in progress: auth, profile, inbox, notices, complaints, invites, settings, content | |
 | 9b | Admin frontend on the admin API | Chat 1 | todo | |
 | 10 | Tests: each chat for its own area, then one joint run | both | todo | |
 
@@ -187,6 +187,25 @@ and IP), then 429. Wrong mobile and wrong password give the same `INVALID_CREDEN
 
 A save publishes `settings_changed` or `content_changed` on the all-users channel; clients then re-fetch.
 
+### Player endpoints (Chat 2, Step 6a: done)
+
+All need a player token. Lists are `Page`s with `?page&size`.
+
+| Method + path | Body / query | Response and notes |
+|---|---|---|
+| `GET /api/me` | | `{id, mobile, nickname, inviteCode, coins, totalStaked, createdAt, lastLoginAt, lastBonusAt}` |
+| `PATCH /api/me` | `{nickname}` | profile. Trimmed, at most 20 printable characters, `""` allowed |
+| `POST /api/me/password` | `{oldPassword, newPassword}` | 204 (200 + token pair after change request 1). Wrong current password: 400 `WRONG_PASSWORD`, 5 per 15 min then 429; same as before: 400 `SAME_PASSWORD` |
+| `GET /api/messages` | | `Page` of `{id, title, body, at, read}` plus `unread`. Visible: audience `all`, or `list` with a `message_recipients` row |
+| `POST /api/messages/{id}/read` | | 204, repeatable; 404 if the message is not for this player |
+| `GET /api/notices` | | `[{id, type, title, body, at, seen}]`: active now (`active`, between `startAt` and `endAt`), newest first, at most 50 |
+| `POST /api/notices/{id}/seen` | | 204, repeatable |
+| `GET /api/complaints` | `?status=wait` or `completed` | `Page` of `{id, type, outId, whatsapp, description, status, reply, createdAt, repliedAt}` |
+| `POST /api/complaints` | `{type, outId?, whatsapp?, description}` | 201. `type`: `Suggestion`, `Order issue`, `Account issue`, `Other`; 5 per hour |
+| `GET /api/invites` | | `Page` of `{id, phone, at}`, phone masked as `98*****210`; `total` = people invited |
+
+With a player token, 401 means only "session over": the frontend then logs the player out. Use 400/403/409 for anything else.
+
 ### Core functions Chat 2 can call (Chat 1 builds them; the step says when)
 
 | Module | Function | Step |
@@ -249,7 +268,11 @@ sends `hello` on connect and a `tick` every second, computed from `round_at()`.
 
 Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks it done.
 
-- (none yet)
+- **CR-1** (2026-12-10, open): changing the password should end the player's other sessions, as `reset_password` does,
+  but `token_version` is Chat 1's. Please add to `app.services.auth`: `async def end_sessions(session, user_id) -> TokenPair`.
+  Inside the caller's transaction it locks the user, raises `token_version`, calls `revoke_all_sessions`, and returns
+  `issue_tokens(...)` for the caller's device. `POST /api/me/password` will then return that pair (200) instead of 204;
+  the frontend already accepts both.
 
 ## Log
 
@@ -262,3 +285,6 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
 - 2026-12-10, Chat 2: Phase 1 done. Vite proxy `/api`, `/ws` -> :8010. `src/lib/api.js` (player tokens in `cr_player_auth`,
   one refresh at a time across tabs), `src/lib/useRoomSocket.js` (reconnect, server-time sync; `/ws` closes with code 4401
   for a bad token). `AppState.jsx` runs the mock by default, the API with `VITE_DATA=api` in `frontend/.env.local`.
+- 2026-12-10, Chat 2: Step 6a done. Player endpoints for profile, nickname, password, messages, notices, complaints and
+  invites (table above), 40 tests in `tests/player`. On the API now: login, register, reset, My, Inbox, notice popup,
+  Complaints, Security, Promotion; Home and About read `/api/settings` and `/api/content`. Opened CR-1.
