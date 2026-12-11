@@ -119,6 +119,17 @@ def _ensure_active(principal: User | Admin) -> None:
         raise AccountDisabled("This admin account is disabled")
 
 
+async def end_sessions(session: AsyncSession, user_id: int) -> TokenPair:
+    """CR-1: end every session of a player (e.g. after a password change) and return a new pair for this device.
+    Call inside the caller's transaction."""
+    user = await session.get(User, user_id, with_for_update=True)
+    if user is None:
+        raise Unauthorized(SESSION_ENDED)
+    user.token_version += 1
+    await revoke_all_sessions(session, aud="player", principal_id=user_id)
+    return issue_tokens(session, aud="player", principal_id=user_id, token_version=user.token_version)
+
+
 async def rotate(session: AsyncSession, refresh_token: str, aud: Audience) -> TokenPair:
     try:
         claims = decode_token(refresh_token, aud=aud, typ="refresh")

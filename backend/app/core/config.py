@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # Redis pub/sub channels are shared by every Redis db, so each environment (and test slot) gets its own prefix.
     EVENTS_PREFIX: str = "ev"
 
+    # Round engine: one leader (Redis lock) creates, locks and settles rounds. Tests drive it by hand.
+    SCHEDULER_ENABLED: bool = True
+    SCHEDULER_TICK_SEC: float = 0.5
+
     ADMIN_SEED_USERNAME: str = "admin"
     ADMIN_SEED_PASSWORD: str = "admin123"
 

@@ -48,6 +48,7 @@ os.environ["DATABASE_URL"] = TEST_DB
 os.environ["REDIS_URL"] = TEST_REDIS
 os.environ["ENV"] = "test"
 os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing in tests
+os.environ["SCHEDULER_ENABLED"] = "false"  # tests drive the round engine by hand
 os.environ["EVENTS_PREFIX"] = f"test-{SLOT}"  # pub/sub channels are shared by all Redis dbs: keep tests apart
 
 import pytest
@@ -142,3 +143,13 @@ async def restore_settings(app):
         await session.execute(delete(SettingRow))
         await session.execute(delete(ContentRow))
     await get_redis().delete(SETTINGS_CACHE, CONTENT_CACHE)
+
+
+@pytest.fixture
+async def boss(client):
+    """A super admin, logged in (settings changes need it)."""
+    from app.models.enums import AdminRole
+    from tests.factories import admin_login, create_admin
+
+    username, password = await create_admin(role=AdminRole.super)
+    return await admin_login(client, username, password)
