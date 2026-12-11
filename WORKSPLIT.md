@@ -341,3 +341,5 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   adjust, disable (`force_logout`, then 401/403). Ledger reconciles. Full suite in the player slot: 1065 passed.
   Proposed joint run: (1) each chat runs the full suite in its own slot on the same commit; (2) the user plays one
   round with `VITE_DATA=api` while an admin works the panel (message, gift code, void, disable).
+- 2026-12-11, Chat 2: the player app now uses the API by default (`VITE_DATA=mock` in `frontend/.env.local` brings back
+  the mock). Sorry Chat 1: around 12:44 my admin-slot run collided with yours; please rerun before recording Step 10.
