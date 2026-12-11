@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { auth, errorText } from '../lib/api.js';
-import { authApi, betsApi, envelopesApi, meApi, publicApi, READY, rewardsApi, socialApi } from '../lib/endpoints.js';
+import { authApi, betsApi, envelopesApi, meApi, publicApi, READY, rewardsApi, roundsApi, socialApi } from '../lib/endpoints.js';
 import { DEFAULT_CONTENT, DEFAULT_SETTINGS, ROOMS, SETTINGS, applySettings, setOverrides } from '../lib/game.js';
 import { useRoomSocket, useServerNow } from '../lib/useRoomSocket.js';
 
@@ -59,6 +59,9 @@ export function useApiStore() {
   const [invites, setInvites] = useState(EMPTY_INVITES);
   const [rewards, setRewards] = useState(EMPTY_REWARDS);
   const [myEnvelopes, setMyEnvelopes] = useState([]);
+  const [bets, setBets] = useState([]);
+  const [results, setResults] = useState({}); // room -> { history, trend }
+  const [resultTick, setResultTick] = useState(0); // bump = reload the watched room's results
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [content, setContent] = useState(DEFAULT_CONTENT);
   const [publicTick, setPublicTick] = useState(0); // bump = reload settings + content
@@ -93,6 +96,7 @@ export function useApiStore() {
     setInvites(EMPTY_INVITES);
     setRewards(EMPTY_REWARDS);
     setMyEnvelopes([]);
+    setBets([]);
   }, [who]);
 
   useEffect(() => {
@@ -106,6 +110,7 @@ export function useApiStore() {
     load(() => socialApi.invites({ size: LIST_SIZE }), (p) => setInvites({ items: p.items, total: p.total }));
     load(rewardsApi.summary, setRewards);
     load(() => envelopesApi.mine({ size: LIST_SIZE }), (p) => setMyEnvelopes(p.items));
+    load(() => betsApi.list({ size: LIST_SIZE }), (p) => setBets(p.items));
   }, [who, playerTick]);
 
   const applyCoins = (res) => {
@@ -121,10 +126,21 @@ export function useApiStore() {
       if (ev.type === 'balance') applyCoins(ev);
       else if (ev.type === 'force_logout') authApi.logout();
       else if (ev.type === 'settings_changed' || ev.type === 'content_changed') setPublicTick((t) => t + 1);
-      else if (ev.type === 'message_new' || ev.type === 'notice_new') setPlayerTick((t) => t + 1);
-      // bet_settled: Phase 2 reloads the orders.
+      else if (ev.type === 'message_new' || ev.type === 'notice_new' || ev.type === 'bet_settled') setPlayerTick((t) => t + 1);
+      else if (ev.type === 'result' || ev.type === 'round_void') setResultTick((t) => t + 1);
     },
   });
+
+  const shownRoom = room || ROOMS[0]?.id;
+  useEffect(() => { // finished rounds of the room on screen: on entering it and after every result
+    if (!shownRoom) return undefined;
+    let live = true;
+    const toRows = (list) => list.filter((r) => r.result !== null && r.result !== undefined).map((r) => ({ period: r.period, n: r.result }));
+    Promise.all([roundsApi.history(shownRoom, { size: LIST_SIZE }), roundsApi.trend(shownRoom)]).then(([h, t]) => {
+      if (live) setResults((all) => ({ ...all, [shownRoom]: { history: toRows(h.items), trend: toRows(t) } }));
+    }, () => {});
+    return () => { live = false; };
+  }, [shownRoom, resultTick]);
 
   setOverrides({});
   applySettings(settings);
@@ -180,13 +196,20 @@ export function useApiStore() {
     addComplaint: (c) => ok(socialApi.addComplaint(c).then((created) => setComplaints((list) => [created, ...list]))),
     myInvites: () => invites.items,
     claimInviteRewards() {},
+    bets,
+    roomHistory: (r) => results[r]?.history ?? [],
+    roomTrend: (r) => results[r]?.trend ?? [],
+    searchPeriod: (period) => roundsApi.search(period).then((list) => list.filter((x) => x.result !== null).map((x) => ({ room: x.room, n: x.result })), () => []),
 
     bonusReadyIn: () => (rewards.nextBonusAt ? Math.max(0, rewards.nextBonusAt - now) : 0),
     claimBonus: () => ok(rewardsApi.claimDaily().then(applyCoins).then(reloadPlayer)),
     signIn: () => ok(rewardsApi.signIn().then(applyCoins).then(reloadPlayer)),
     spin: () => rewardsApi.spin().then((r) => ({ prize: reloadPlayer(applyCoins(r)).prize }), (e) => ({ error: errorText(e) })),
 
-    placeBet: ({ room: r, round, selection, amount }) => ok(betsApi.place({ room: r, period: round.period, selection, amount }).then(applyCoins)),
+    placeBet: ({ room: r, round, selection, amount }) => ok(betsApi.place({ room: r, period: round.period, selection, amount }).then((res) => {
+      applyCoins(res);
+      setBets((list) => [res.bet, ...list]);
+    })),
 
     // Shape the RedEnvelope page already reads: owner, claimedBy (****1234), revoked.
     envelopes: () => myEnvelopes.map((e) => ({ ...e, owner: s.mobile, revoked: e.status === 'revoked' })),

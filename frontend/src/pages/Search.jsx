@@ -1,12 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppState.jsx';
-import { COLORS, ROOMS, colorsOf, mockPrice, resultFor, roundAt } from '../lib/game.js';
+import { ALL_ROOMS, COLORS, colorsOf, mockPrice, roundAt } from '../lib/game.js';
 
 export default function Search() {
-  const { now } = useApp();
+  const { now, searchPeriod } = useApp();
   const [q, setQ] = useState('');
+  const [rows, setRows] = useState(null); // null = not loaded yet
   const current = roundAt(now).period;
   const valid = /^\d{11}$/.test(q) && q < current;
+  useEffect(() => {
+    setRows(null);
+    if (!valid) return undefined;
+    let live = true;
+    searchPeriod(q).then((list) => { if (live) setRows(list); });
+    return () => { live = false; };
+  }, [q, valid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const roomName = (id) => ALL_ROOMS.find((r) => r.id === id)?.name || id;
   return (
     <div className="p-page">
       <div className="s-bar">
@@ -15,16 +24,16 @@ export default function Search() {
       </div>
       {!q && <p className="p-empty">Enter a period number to see its result in every room.</p>}
       {q.length === 11 && !valid && <p className="p-empty">No result for this period yet</p>}
-      {valid && (
+      {valid && rows && rows.length === 0 && <p className="p-empty">No result for this period yet</p>}
+      {valid && rows && rows.length > 0 && (
         <div className="p-card">
           <table className="w-table">
             <thead><tr><th>Room</th><th>Price</th><th>Number</th><th>Result</th></tr></thead>
             <tbody>
-              {ROOMS.map((r) => {
-                const n = resultFor(r.id, q);
+              {rows.map(({ room, n }) => {
                 return (
-                  <tr key={r.id}>
-                    <td>{r.name}</td><td>{mockPrice(r.id, q, n)}</td>
+                  <tr key={room}>
+                    <td>{roomName(room)}</td><td>{mockPrice(room, q, n)}</td>
                     <td style={{ color: n % 2 ? '#008000' : '#ff0000' }}>{n}</td>
                     <td>{colorsOf(n).map((c) => <span key={c} className="w-dot" style={{ background: COLORS[c].hex }} />)}</td>
                   </tr>

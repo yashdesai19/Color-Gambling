@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppState.jsx';
-import { ROOMS, colorsOf, mockPrice, resultFor, roundAt, ROUND_SEC } from '../lib/game.js';
+import { ROOMS, colorsOf, mockPrice, roundAt } from '../lib/game.js';
 
 const TC = { teal: '#1e7d3d', amber: '#e8333a', indigo: '#e040fb' };
 const ROWS = 6;
@@ -24,7 +24,7 @@ function bigRoad(list) {
 }
 
 export default function Trend() {
-  const { now, db } = useApp();
+  const { now, watchRoom, roomTrend } = useApp();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const room = ROOMS.some((r) => r.id === params.get('room')) ? params.get('room') : ROOMS[0].id;
@@ -36,15 +36,8 @@ export default function Trend() {
   const mm = String(Math.floor(left / 60)).padStart(2, '0');
   const ss = String(left % 60).padStart(2, '0');
 
-  const today = useMemo(() => {
-    const idx = parseInt(cur.period.slice(8), 10);
-    const out = [];
-    for (let k = idx - 1; k >= 1; k--) {
-      const r = roundAt(cur.startsAt - k * ROUND_SEC * 1000 + 1);
-      out.push({ ...r, n: resultFor(room, r.period) });
-    }
-    return out;
-  }, [room, cur.period, db.overrides]);
+  useEffect(() => { watchRoom?.(room); }, [room, watchRoom]);
+  const today = roomTrend(room);
 
   const prev = today[today.length - 1];
   const cnt = { amber: 0, teal: 0, indigo: 0 };

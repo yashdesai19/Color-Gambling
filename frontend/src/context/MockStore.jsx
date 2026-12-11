@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_CONTENT, DEFAULT_SETTINGS, SETTINGS, applySettings, payoutFor, resultFor, setOverrides } from '../lib/game.js';
+import { DEFAULT_CONTENT, DEFAULT_SETTINGS, ROOMS, ROUND_SEC, SETTINGS, applySettings, payoutFor, recentRounds, resultFor, roundAt, setOverrides } from '../lib/game.js';
 
 /*
  * MOCK multi-user database in localStorage, shaped like the backend:
@@ -264,6 +264,22 @@ export function useMockStore() {
       return invites.map((u) => ({ id: u.mobile.slice(-5), phone: u.mobile.replace(/(\d{2})\d{5}(\d{3})/, '$1*****$2'), at: u.createdAt }));
     },
     claimInviteRewards() {},
+    // Round results: newest first (Win), today's oldest first (Trend), one period in every room (Search).
+    roomHistory(room) {
+      return recentRounds(roundAt(now).startsAt + 1, 480).map((r) => ({ period: r.period, n: resultFor(room, r.period) }));
+    },
+    roomTrend(room) {
+      const cur = roundAt(now);
+      const out = [];
+      for (let k = parseInt(cur.period.slice(8), 10) - 1; k >= 1; k--) {
+        const r = roundAt(cur.startsAt - k * ROUND_SEC * 1000 + 1);
+        out.push({ period: r.period, n: resultFor(room, r.period) });
+      }
+      return out;
+    },
+    async searchPeriod(period) {
+      return ROOMS.map((r) => ({ room: r.id, n: resultFor(r.id, period) }));
+    },
     spin() {
       if (drawChances <= 0) return { error: 'No draws left today' };
       const roll = Math.random();

@@ -14,8 +14,8 @@ export const READY = {
   social: true, //     Step 6a: messages, notices, complaints, invites
   rewards: true, //    Step 6b: daily bonus, sign-in, luck draw
   envelopes: true, //  Step 6b: red envelopes, gift codes
-  bets: false, //      Step 6 after Step 5: bets, orders
-  rounds: false, //    Step 6 after Step 5: current round, history, trend, search
+  bets: true, //       Step 6c: bets, orders
+  rounds: true, //     Step 6c: current round, history, trend, search
   ws: true, //         Step 7: /ws/{room}
 };
 

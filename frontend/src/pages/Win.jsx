@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppState.jsx';
 import BetModal from '../components/BetModal.jsx';
-import { COLORS, LOCK_SEC, ROOMS, colorsOf, fmt, mockPrice, resultFor, recentRounds, roundAt, selectionLabel } from '../lib/game.js';
+import { COLORS, LOCK_SEC, ROOMS, colorsOf, fmt, mockPrice, roundAt, selectionLabel } from '../lib/game.js';
 
 const PAGE = 10;
 const HISTORY = 480;
 const Trophy = ({ size = 22 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="#7d7d7d"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4 5 5 0 0 1-3 2.8V18h3v3H8v-3h3v-3.2A5 5 0 0 1 8 12a4 4 0 0 1-4-4V5h3zm-1 4v1a2 2 0 0 0 1 1.7V7zm12 0v2.7A2 2 0 0 0 19 8V7z" /></svg>;
 
 export default function Win() {
-  const { coins, now, bets, placeBet, claimBonus, settings, db, watchRoom } = useApp();
+  const { coins, now, bets, placeBet, claimBonus, settings, watchRoom, roomHistory } = useApp();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const room = ROOMS.some((r) => r.id === params.get('room')) ? params.get('room') : ROOMS[0].id;
@@ -25,7 +25,7 @@ export default function Win() {
   const mm = String(Math.floor(left / 60)).padStart(2, '0');
   const ss = String(left % 60).padStart(2, '0');
 
-  const history = useMemo(() => recentRounds(round.startsAt + 1, HISTORY).map((r) => ({ ...r, n: resultFor(room, r.period) })), [room, round.period, db.overrides]);
+  const history = roomHistory(room).slice(0, HISTORY);
   const pages = Math.ceil(history.length / PAGE);
   const rows = history.slice(page * PAGE, page * PAGE + PAGE);
   const unsettled = bets.filter((b) => b.room === room && b.status === 'pending');
