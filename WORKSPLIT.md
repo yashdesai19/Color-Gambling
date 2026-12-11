@@ -38,11 +38,11 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | **done** | settings-based checks, IST-day features |
 | 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | **done** | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | **done** | bets, orders, round current/history/trend/search, WebSocket |
-| 6 | Player APIs | Chat 2 | **6a, 6b done** (profile, inbox, notices, complaints, invites, rewards, envelopes, gift codes); 6c next: bets, orders, rounds | |
+| 6 | Player APIs | Chat 2 | **done** (6a profile, inbox, complaints, invites; 6b rewards, envelopes, gift codes; 6c bets, orders, rounds) | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | **done** | |
 | 8 | Admin APIs | Chat 1 | **done** | |
-| 9a | Player frontend on the API | Chat 2 | in progress: auth, profile, inbox, notices, complaints, invites, settings, content | |
-| 9b | Admin frontend on the admin API | Chat 1 | next | |
+| 9a | Player frontend on the API | Chat 2 | **done**: every player page runs on the API with `VITE_DATA=api` (mock stays the default) | |
+| 9b | Admin frontend on the admin API | Chat 1 | **done** | |
 | 10 | Tests: each chat for its own area, then one joint run | both | todo | |
 
 Chat 1 updates this table after each step.
@@ -71,10 +71,9 @@ Edit only your own files. Need a change somewhere else? Add a change request.
 | `src/pages/Admin.jsx`, `src/admin/**` (including `src/admin/legacy/`), `src/admin.css` | everything else: `src/main.jsx`, `src/App.jsx`, `src/context/**`, `src/lib/**`, `src/components/**`, the other `src/pages/**`, `src/styles.css`, `index.html`, `vite.config.js`, `package.json` |
 
 - `main.jsx` mounts `#/admin` -> `src/admin/AdminApp.jsx` **outside** the player `AppProvider`. Keep that route as it is.
-- Until Step 9b the admin panel runs on a frozen copy of the old mock in `src/admin/legacy/`, so Chat 2 can change
-  `context/AppState.jsx` and `lib/game.js` freely. Player code never imports from `src/admin/`.
+- The admin panel talks only to `/api/admin/*` (`src/admin/api.js`); the legacy mock copy is gone. Player code never
+  imports from `src/admin/`.
 - The admin login screen uses these global classes from `styles.css`: `app-admin`, `logo`, `muted`, `error`. Keep them.
-- Don't clear the browser storage keys `colorrush_db_v3` and `cr_admin` before Step 9b: the legacy admin mock uses them.
 - Tokens: player in `localStorage["cr_player_auth"]` (Chat 2), admin in `sessionStorage["cr_admin_auth"]` (Chat 1).
 - Chat 2 adds the Vite proxy (`/api` and `/ws` -> `http://localhost:8010`). The admin panel uses the same proxy.
 
@@ -211,6 +210,12 @@ All need a player token. Lists are `Page`s with `?page&size`.
 | `POST /api/rewards/luck-draw/spin` | | `{prize, amount, coins}`; chances `freeDraws + betsToday // drawPerBets - drawsToday` |
 | `GET`/`POST /api/envelopes` | `{amount, password}` | mine: `Page` of `{code, amount, status, claimedBy (****1234), claimedAt, at}`; create 201 (+ `coins`) |
 | `POST /api/redeem` | `{code}` | gift code first, else envelope: `{kind, amount, coins}`. Errors: `INVALID_CODE` 404, `ALREADY_CLAIMED`, `OWN_ENVELOPE`, `CODE_DISABLED`, `CODE_EXPIRED`, `CODE_USED_UP` 409; 20 tries/min |
+| `POST /api/bets` | `{room, period?, selection, amount}` | 201 `{bet, coins}` via `place_bet()`; `selection` `teal`/`amber`/`indigo` or 0-9 |
+| `GET /api/bets` | `?status=pending\|won\|lost\|void&room=` | `Page` of `{id, room, period, selection, amount, fee, status, result, payout, endsAt, createdAt, settledAt}` |
+| `GET /api/rooms/{room}/round` | public | `public_view()` of the current round (created if missing) |
+| `GET /api/rooms/{room}/history` | public, `Page` | finished rounds (settled or void), newest first, `public_view()` |
+| `GET /api/rooms/{room}/trend` | public | today's settled rounds `[{room, period, status, result, colors}]`, oldest first |
+| `GET /api/results?period=` | public | that period in every room (finished only); running or future: 409 `NOT_FINISHED` |
 
 With a player token, 401 means only "session over": the frontend then logs the player out. Use 400/403/409 for anything else.
 
@@ -325,3 +330,8 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   through `move_coins()`; double taps and races pay once (tests). Password change uses CR-1. FYI Chat 1:
   `tests/core/test_schema.py` re-migrates mid-suite and once broke two later tests with "cache lookup failed for type"
   (pooled connections keep old enum OIDs); passes on rerun.
+- 2026-12-11, Chat 2: Step 6c done: bets, orders, round history/trend/search (table above), 14 tests. Every player page
+  now runs on the API. FYI Chat 1: core round tests settle the shared live rounds early; my game tests recreate the
+  live rounds in the player test DB first (fixture in tests/player/test_game.py).
+- 2026-12-11, Chat 1: Step 9b done. Admin panel rewritten on the admin API (server-side paging, sections from
+  `/api/admin/me`, Tools and forced results only in dev); `src/admin/legacy/` deleted.

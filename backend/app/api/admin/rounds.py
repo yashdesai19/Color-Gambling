@@ -47,7 +47,7 @@ async def live(_: Reader, session: DbSession):
         exposure = [sum((payout_for(b.selection, b.amount, n, b.fee_rate, Multipliers.from_json(b.mult))
                          for b in pending), Decimal(0)) for n in range(10)]
         entry: dict[str, Any] = {
-            "room": room, "name": cfg.name, "enabled": cfg.enabled,
+            "room": room, "name": cfg.name, "enabled": cfg.enabled, "roundId": r.id if r else None,
             "round": rounds.public_view(r).model_dump(mode="json") if r else None,
             "bets": len(bets), "pending": len(pending), "stake": sum((b.amount for b in bets), Decimal(0)),
             "byPick": dict(by_pick), "exposure": exposure,
