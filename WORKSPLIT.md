@@ -38,7 +38,7 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 3 | Settings + content (Redis cache), `GET /api/settings`, `GET /api/content`, period helpers | Chat 1 | **done** | settings-based checks, IST-day features |
 | 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | **done** | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | **done** | bets, orders, round current/history/trend/search, WebSocket |
-| 6 | Player APIs | Chat 2 | **6a done** (profile, inbox, notices, complaints, invites); rest after Steps 4-5 | |
+| 6 | Player APIs | Chat 2 | **6a, 6b done** (profile, inbox, notices, complaints, invites, rewards, envelopes, gift codes); 6c next: bets, orders, rounds | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | **done** | |
 | 8 | Admin APIs | Chat 1 | next | |
 | 9a | Player frontend on the API | Chat 2 | in progress: auth, profile, inbox, notices, complaints, invites, settings, content | |
@@ -197,7 +197,7 @@ All need a player token. Lists are `Page`s with `?page&size`.
 |---|---|---|
 | `GET /api/me` | | `{id, mobile, nickname, inviteCode, coins, totalStaked, createdAt, lastLoginAt, lastBonusAt}` |
 | `PATCH /api/me` | `{nickname}` | profile. Trimmed, at most 20 printable characters, `""` allowed |
-| `POST /api/me/password` | `{oldPassword, newPassword}` | 204 (200 + token pair after change request 1). Wrong current password: 400 `WRONG_PASSWORD`, 5 per 15 min then 429; same as before: 400 `SAME_PASSWORD` |
+| `POST /api/me/password` | `{oldPassword, newPassword}` | 200 new token pair; every other session ends (CR-1). Wrong current password: 400 `WRONG_PASSWORD`, 5 per 15 min then 429; same as before: 400 `SAME_PASSWORD` |
 | `GET /api/messages` | | `Page` of `{id, title, body, at, read}` plus `unread`. Visible: audience `all`, or `list` with a `message_recipients` row |
 | `POST /api/messages/{id}/read` | | 204, repeatable; 404 if the message is not for this player |
 | `GET /api/notices` | | `[{id, type, title, body, at, seen}]`: active now (`active`, between `startAt` and `endAt`), newest first, at most 50 |
@@ -205,6 +205,12 @@ All need a player token. Lists are `Page`s with `?page&size`.
 | `GET /api/complaints` | `?status=wait` or `completed` | `Page` of `{id, type, outId, whatsapp, description, status, reply, createdAt, repliedAt}` |
 | `POST /api/complaints` | `{type, outId?, whatsapp?, description}` | 201. `type`: `Suggestion`, `Order issue`, `Account issue`, `Other`; 5 per hour |
 | `GET /api/invites` | | `Page` of `{id, phone, at}`, phone masked as `98*****210`; `total` = people invited |
+| `GET /api/rewards` | | `{nextBonusAt, sign: {days, last, today, total, signedToday}, luckDraw: {chances, total, records[{prize, at}]}}` |
+| `POST /api/rewards/daily` | | `{amount, coins}`; before 24 h: 409 `ALREADY_CLAIMED`, `details.nextAt`. Uses `users.last_bonus_at` (conditional update) |
+| `POST /api/rewards/sign-in` | | `{amount, coins, days}`; once per IST day (409 after), reward `min(signMax, signBase + days*signStep)` |
+| `POST /api/rewards/luck-draw/spin` | | `{prize, amount, coins}`; chances `freeDraws + betsToday // drawPerBets - drawsToday` |
+| `GET`/`POST /api/envelopes` | `{amount, password}` | mine: `Page` of `{code, amount, status, claimedBy (****1234), claimedAt, at}`; create 201 (+ `coins`) |
+| `POST /api/redeem` | `{code}` | gift code first, else envelope: `{kind, amount, coins}`. Errors: `INVALID_CODE` 404, `ALREADY_CLAIMED`, `OWN_ENVELOPE`, `CODE_DISABLED`, `CODE_EXPIRED`, `CODE_USED_UP` 409; 20 tries/min |
 
 With a player token, 401 means only "session over": the frontend then logs the player out. Use 400/403/409 for anything else.
 
@@ -279,7 +285,7 @@ Close codes: 4401 bad or expired token (client refreshes, reconnects), 4404 unkn
 
 Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks it done.
 
-- **CR-1** (2026-12-10, open): changing the password should end the player's other sessions, as `reset_password` does,
+- **CR-1** (2026-12-10, done by Chat 1, used by `POST /api/me/password` since Step 6b): changing the password should end the player's other sessions, as `reset_password` does,
   but `token_version` is Chat 1's. Please add to `app.services.auth`: `async def end_sessions(session, user_id) -> TokenPair`.
   Inside the caller's transaction it locks the user, raises `token_version`, calls `revoke_all_sessions`, and returns
   `issue_tokens(...)` for the caller's device. `POST /api/me/password` will then return that pair (200) instead of 204;
@@ -309,3 +315,7 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   Complaints, Security, Promotion; Home and About read `/api/settings` and `/api/content`. Opened CR-1.
 - 2026-12-11, Chat 2: Step 7 done. `/ws/{room}` with hello, ticks and forwarding of room, all and user events through
   one Redis pub/sub per process (`services/player/hub.py`); 7 tests. The frontend socket is on in API mode.
+- 2026-12-11, Chat 2: Step 6b done. Daily bonus, sign-in, luck draw, red envelopes, gift codes (table above), all coins
+  through `move_coins()`; double taps and races pay once (tests). Password change uses CR-1. FYI Chat 1:
+  `tests/core/test_schema.py` re-migrates mid-suite and once broke two later tests with "cache lookup failed for type"
+  (pooled connections keep old enum OIDs); passes on rerun.

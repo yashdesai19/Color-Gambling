@@ -12,7 +12,9 @@ from app.core import ratelimit
 from app.core.errors import AppError, Conflict, NotFound
 from app.core.security import hash_password, verify_password
 from app.models import User, Wallet
+from app.schemas.auth import TokenPair
 from app.schemas.player.me import MeOut
+from app.services.auth import end_sessions
 
 PASSWORD_MAX_FAILURES, PASSWORD_WINDOW_SEC = 5, 900
 
@@ -54,10 +56,10 @@ async def set_nickname(session: AsyncSession, user_id: int, nickname: str) -> Me
     return await get_me(session, user_id)
 
 
-async def change_password(session: AsyncSession, user_id: int, old_password: str, new_password: str) -> None:
-    """Check the current password (5 wrong tries per 15 min), then store the new hash.
+async def change_password(session: AsyncSession, user_id: int, old_password: str, new_password: str) -> TokenPair:
+    """Check the current password (5 wrong tries per 15 min), store the new hash and end every other session.
 
-    Other sessions stay logged in until Chat 1's session-ending helper exists (WORKSPLIT.md, change request 1).
+    Returns a new token pair for this device (CR-1: Chat 1's end_sessions raises token_version).
     """
     key = f"password-change:{user_id}"
     await ratelimit.check_failures(key, PASSWORD_MAX_FAILURES, message="Too many wrong passwords. Try again later.")
@@ -78,4 +80,6 @@ async def change_password(session: AsyncSession, user_id: int, old_password: str
         )
         if result.rowcount != 1:
             raise Conflict("Your password was changed meanwhile. Please try again.")
+        pair = await end_sessions(session, user_id)
     await ratelimit.clear_failures(key)
+    return pair

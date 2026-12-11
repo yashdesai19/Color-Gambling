@@ -12,8 +12,8 @@ export const READY = {
   settings: true, //   Step 3 (Chat 1): GET /api/settings, GET /api/content
   me: true, //         Step 6a: profile, nickname, password
   social: true, //     Step 6a: messages, notices, complaints, invites
-  rewards: false, //   Step 6 after Step 4: daily bonus, sign-in, luck draw
-  envelopes: false, // Step 6 after Step 4: red envelopes, gift codes
+  rewards: true, //    Step 6b: daily bonus, sign-in, luck draw
+  envelopes: true, //  Step 6b: red envelopes, gift codes
   bets: false, //      Step 6 after Step 5: bets, orders
   rounds: false, //    Step 6 after Step 5: current round, history, trend, search
   ws: true, //         Step 7: /ws/{room}
@@ -71,7 +71,8 @@ export const socialApi = {
 export const rewardsApi = {
   claimDaily: gate('rewards', () => api.post('/api/rewards/daily')),
   signIn: gate('rewards', () => api.post('/api/rewards/sign-in')),
-  luckDraw: gate('rewards', () => api.get('/api/rewards/luck-draw')),
+  /** { nextBonusAt, sign: {days, last, today, total, signedToday}, luckDraw: {chances, total, records} } */
+  summary: gate('rewards', () => api.get('/api/rewards')),
   spin: gate('rewards', () => api.post('/api/rewards/luck-draw/spin')),
 };
 

@@ -14,12 +14,11 @@ import { useRoomSocket, useServerNow } from '../lib/useRoomSocket.js';
  * Step 6 convention: every response that changes coins carries the new balance as `coins`.
  */
 
-const DAY = 86400000;
 const LIST_SIZE = 100; // pages page through these lists on the client (usePaged)
-const istDay = (t) => new Date(t + 5.5 * 3600000).toISOString().slice(0, 10);
 const NO_DB = { overrides: {}, users: {}, envelopes: [] }; // Win/Trend still read db.overrides until Phase 2
 const EMPTY_INBOX = { items: [], unread: 0 };
 const EMPTY_INVITES = { items: [], total: 0 };
+const EMPTY_REWARDS = { nextBonusAt: null, sign: { days: 0, last: 0, today: 0, total: 0, signedToday: false }, luckDraw: { chances: 0, total: 0, records: [] } };
 
 const EMPTY_PROFILE = {
   id: null, mobile: '', nickname: '', inviteCode: '', coins: 0, totalStaked: 0, createdAt: 0, lastLogin: 0,
@@ -58,6 +57,8 @@ export function useApiStore() {
   const [notices, setNotices] = useState([]);
   const [complaints, setComplaints] = useState([]);
   const [invites, setInvites] = useState(EMPTY_INVITES);
+  const [rewards, setRewards] = useState(EMPTY_REWARDS);
+  const [myEnvelopes, setMyEnvelopes] = useState([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [content, setContent] = useState(DEFAULT_CONTENT);
   const [publicTick, setPublicTick] = useState(0); // bump = reload settings + content
@@ -90,6 +91,8 @@ export function useApiStore() {
     setNotices([]);
     setComplaints([]);
     setInvites(EMPTY_INVITES);
+    setRewards(EMPTY_REWARDS);
+    setMyEnvelopes([]);
   }, [who]);
 
   useEffect(() => {
@@ -101,12 +104,15 @@ export function useApiStore() {
     load(socialApi.notices, setNotices);
     load(() => socialApi.complaints({ size: LIST_SIZE }), (p) => setComplaints(p.items));
     load(() => socialApi.invites({ size: LIST_SIZE }), (p) => setInvites({ items: p.items, total: p.total }));
+    load(rewardsApi.summary, setRewards);
+    load(() => envelopesApi.mine({ size: LIST_SIZE }), (p) => setMyEnvelopes(p.items));
   }, [who, playerTick]);
 
   const applyCoins = (res) => {
     if (typeof res?.coins === 'number') setProfile((p) => (p ? { ...p, coins: res.coins } : p));
     return res;
   };
+  const reloadPlayer = (res) => { setPlayerTick((t) => t + 1); return res; }; // after a claim: fresh timers and lists
 
   // One socket for the room on screen (Win calls watchRoom); it also carries this player's own events.
   const socket = useRoomSocket(room || ROOMS[0]?.id, {
@@ -125,7 +131,7 @@ export function useApiStore() {
 
   const s = { ...EMPTY_PROFILE, mobile: session?.mobile ?? '', ...(profile || {}) };
   const user = session ? { mobile: s.mobile } : null;
-  const signedToday = !!s.sign.last && istDay(s.sign.last) === istDay(now);
+  const sign = { days: rewards.sign.days, last: rewards.sign.last ?? 0, today: rewards.sign.today, total: rewards.sign.total };
 
   const api = {
     ...s,
@@ -136,8 +142,10 @@ export function useApiStore() {
     now,
     socket,
     watchRoom,
-    signedToday,
-    drawChances: profile?.drawChances ?? 0,
+    sign,
+    signedToday: rewards.sign.signedToday,
+    drawChances: rewards.luckDraw.chances,
+    draws: rewards.luckDraw.records,
     notices,
     popup: user ? notices.find((n) => n.type === 'popup' && !n.seen) ?? null : null,
     inbox: inbox.items,
@@ -173,16 +181,17 @@ export function useApiStore() {
     myInvites: () => invites.items,
     claimInviteRewards() {},
 
-    bonusReadyIn: () => (s.lastBonus ? Math.max(0, s.lastBonus + DAY - now) : 0),
-    claimBonus: () => ok(rewardsApi.claimDaily().then(applyCoins)),
-    signIn: () => ok(rewardsApi.signIn().then(applyCoins)),
-    spin: () => rewardsApi.spin().then((r) => ({ prize: applyCoins(r).prize }), (e) => ({ error: errorText(e) })),
+    bonusReadyIn: () => (rewards.nextBonusAt ? Math.max(0, rewards.nextBonusAt - now) : 0),
+    claimBonus: () => ok(rewardsApi.claimDaily().then(applyCoins).then(reloadPlayer)),
+    signIn: () => ok(rewardsApi.signIn().then(applyCoins).then(reloadPlayer)),
+    spin: () => rewardsApi.spin().then((r) => ({ prize: reloadPlayer(applyCoins(r)).prize }), (e) => ({ error: errorText(e) })),
 
     placeBet: ({ room: r, round, selection, amount }) => ok(betsApi.place({ room: r, period: round.period, selection, amount }).then(applyCoins)),
 
-    envelopes: () => [],
-    createEnvelope: (amount, password) => envelopesApi.create(amount, password).then((r) => ({ code: applyCoins(r).code }), (e) => ({ error: errorText(e) })),
-    redeemEnvelope: (code) => ok(envelopesApi.redeem(code).then(applyCoins)),
+    // Shape the RedEnvelope page already reads: owner, claimedBy (****1234), revoked.
+    envelopes: () => myEnvelopes.map((e) => ({ ...e, owner: s.mobile, revoked: e.status === 'revoked' })),
+    createEnvelope: (amount, password) => envelopesApi.create(amount, password).then((r) => ({ code: reloadPlayer(applyCoins(r)).code }), (e) => ({ error: errorText(e) })),
+    redeemEnvelope: (code) => ok(envelopesApi.redeem(code).then(applyCoins).then(reloadPlayer)),
   };
 
   return api;

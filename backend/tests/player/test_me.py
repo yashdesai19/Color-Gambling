@@ -81,9 +81,17 @@ async def change(client, player, old: str, new: str):
     return await client.post("/api/me/password", json={"oldPassword": old, "newPassword": new}, headers=player.headers)
 
 
-async def test_change_password(client):
+async def test_change_password_ends_other_sessions(client):
     p = await register(client)
-    assert (await change(client, p, PASSWORD, "newpass456")).status_code == 204
+    other_device = await login(client, p.mobile)
+    r = await change(client, p, PASSWORD, "newpass456")
+    assert r.status_code == 200 and set(r.json()) == {"accessToken", "refreshToken", "expiresIn"}
+    fresh = {"Authorization": f"Bearer {r.json()['accessToken']}"}
+    assert (await client.get("/api/me", headers=fresh)).status_code == 200  # this device carries on
+    for old in (p.headers, other_device.headers):  # every older session is over at once
+        assert (await client.get("/api/me", headers=old)).status_code == 401
+    r = await client.post("/api/auth/refresh", json={"refreshToken": other_device.refresh})
+    assert r.status_code == 401
     r = await client.post("/api/auth/login", json={"mobile": p.mobile, "password": PASSWORD})
     assert r.status_code == 401 and code(r) == "INVALID_CREDENTIALS"
     await login(client, p.mobile, "newpass456")
@@ -119,8 +127,8 @@ async def test_parallel_changes_never_lose_an_update(client):
     p = await register(client)
     results = await asyncio.gather(change(client, p, PASSWORD, "first-pass1"), change(client, p, PASSWORD, "second-pass2"))
     statuses = sorted(r.status_code for r in results)
-    assert statuses[0] == 204 and statuses[1] in (400, 409)  # one wins; the other sees a changed password
-    winner = "first-pass1" if results[0].status_code == 204 else "second-pass2"
+    assert statuses[0] == 200 and statuses[1] in (400, 401, 409)  # one wins; the other sees a changed password or its session already ended
+    winner = "first-pass1" if results[0].status_code == 200 else "second-pass2"
     loser = "second-pass2" if winner == "first-pass1" else "first-pass1"
     await login(client, p.mobile, winner)
     r = await client.post("/api/auth/login", json={"mobile": p.mobile, "password": loser})
