@@ -133,11 +133,16 @@ async def test_live_rounds_exposure_and_void(client, boss):
     ocean = next(x for x in (await client.get("/api/admin/rounds/live", headers=boss.headers)).json()
                  if x["room"] == "ocean")
     assert ocean["exposure"][7] >= Decimal("88.2") and ocean["byPick"]["Number 7"] >= 10
-    assert (await client.post(f"/api/admin/rounds/{b.round_id}/void", headers=a.headers)).status_code == 403
-    r = await client.post(f"/api/admin/rounds/{b.round_id}/void", headers=boss.headers)
-    assert r.json()["refunded"] >= 1 and await balance_of(uid) == 1000
-    hist = (await client.get("/api/admin/rounds/history", params={"room": "ocean"}, headers=boss.headers)).json()
-    assert any(x["id"] == b.round_id and x["status"] == "void" for x in hist["items"])
+    # Void a round far in the future: the live round is shared with other tests (and the player chat's tests).
+    async with get_sessionmaker()() as s:
+        future = await place_bet(s, uid, "ocean", 2, Decimal(10), now=round_start())
+    assert (await client.post(f"/api/admin/rounds/{future.round_id}/void", headers=a.headers)).status_code == 403
+    r = await client.post(f"/api/admin/rounds/{future.round_id}/void", headers=boss.headers)
+    assert r.json()["refunded"] == 1 and await balance_of(uid) == 990  # the live bet of 10 is still pending
+    hist = (await client.get("/api/admin/rounds/history", params={"room": "ocean", "size": 500},
+                             headers=boss.headers)).json()
+    assert any(x["id"] == future.round_id and x["status"] == "void" for x in hist["items"])
+    assert b.status.value == "pending"
 
 
 async def test_force_result_route_does_not_exist_outside_dev(client, boss):
