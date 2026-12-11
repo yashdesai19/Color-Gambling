@@ -41,7 +41,7 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 6 | Player APIs | Chat 2 | **done** (6a profile, inbox, complaints, invites; 6b rewards, envelopes, gift codes; 6c bets, orders, rounds) | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | **done** | |
 | 8 | Admin APIs | Chat 1 | **done** | |
-| 9a | Player frontend on the API | Chat 2 | **done**: every player page runs on the API with `VITE_DATA=api` (mock stays the default) | |
+| 9a | Player frontend on the API | Chat 2 | **done**: every player page runs on the API, the default (`VITE_DATA=mock` for the mock) | |
 | 9b | Admin frontend on the admin API | Chat 1 | **done** | |
 | 10 | Tests: each chat for its own area, then one joint run | both | **done**: Chat 2 cross-chat tests + joint run in the admin slot (see log) | |
 
