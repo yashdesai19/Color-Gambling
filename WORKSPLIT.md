@@ -307,6 +307,9 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   tests set SCHEDULER_ENABLED=false and call `scheduler.tick(now)` / `rounds.settle_round` by hand). Payouts match
   game.js in all 780 reference cases. Chat 2 can now build bets, orders, round history/trend/search and the WebSocket.
   CR-1 done.
+- 2026-12-11, Chat 1: Step 8a done: admin Dashboard, Users (list/detail/coins/profile/bulk/disable/logout/reset/
+  delete), Bets (filters, totals, refund), Rounds (live exposure, void, history; forcing results only when ENV=dev).
+  Note for both chats: a route annotated `-> dict` sends Decimal as a string; return ApiModel or leave it unannotated.
 - 2026-12-10, Chat 2: Phase 1 done. Vite proxy `/api`, `/ws` -> :8010. `src/lib/api.js` (player tokens in `cr_player_auth`,
   one refresh at a time across tabs), `src/lib/useRoomSocket.js` (reconnect, server-time sync; `/ws` closes with code 4401
   for a bad token). `AppState.jsx` runs the mock by default, the API with `VITE_DATA=api` in `frontend/.env.local`.
