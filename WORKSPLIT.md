@@ -40,9 +40,9 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | **done** | bets, orders, round current/history/trend/search, WebSocket |
 | 6 | Player APIs | Chat 2 | **6a, 6b done** (profile, inbox, notices, complaints, invites, rewards, envelopes, gift codes); 6c next: bets, orders, rounds | |
 | 7 | WebSocket `/ws/{room}` | Chat 2 | **done** | |
-| 8 | Admin APIs | Chat 1 | next | |
+| 8 | Admin APIs | Chat 1 | **done** | |
 | 9a | Player frontend on the API | Chat 2 | in progress: auth, profile, inbox, notices, complaints, invites, settings, content | |
-| 9b | Admin frontend on the admin API | Chat 1 | todo | |
+| 9b | Admin frontend on the admin API | Chat 1 | next | |
 | 10 | Tests: each chat for its own area, then one joint run | both | todo | |
 
 Chat 1 updates this table after each step.
@@ -310,6 +310,9 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
 - 2026-12-11, Chat 1: Step 8a done: admin Dashboard, Users (list/detail/coins/profile/bulk/disable/logout/reset/
   delete), Bets (filters, totals, refund), Rounds (live exposure, void, history; forcing results only when ENV=dev).
   Note for both chats: a route annotated `-> dict` sends Decimal as a string; return ApiModel or leave it unannotated.
+- 2026-12-11, Chat 1: Step 8 done (8b + 8c): Ledger + CSV, Reports, Alerts (big wins, heavy betting, reconciliation),
+  Gift codes, Red envelopes (revoke + refund), Referrals, Luck draw, Complaints (reply/reopen), Messages, Notices,
+  Admin accounts (role/disable/password end their sessions; last super admin protected), Audit log; Tools only in dev.
 - 2026-12-10, Chat 2: Phase 1 done. Vite proxy `/api`, `/ws` -> :8010. `src/lib/api.js` (player tokens in `cr_player_auth`,
   one refresh at a time across tabs), `src/lib/useRoomSocket.js` (reconnect, server-time sync; `/ws` closes with code 4401
   for a bad token). `AppState.jsx` runs the mock by default, the API with `VITE_DATA=api` in `frontend/.env.local`.
