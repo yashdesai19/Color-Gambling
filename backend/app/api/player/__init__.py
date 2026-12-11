@@ -15,7 +15,7 @@ its router here, for example `router.include_router(bets.router)`. Do not edit m
 
 from fastapi import APIRouter
 
-from app.api.player import complaints, inbox, invites, me
+from app.api.player import complaints, inbox, invites, me, ws
 
 router = APIRouter(prefix="/api")
 router.include_router(me.router)
@@ -24,3 +24,4 @@ router.include_router(complaints.router)
 router.include_router(invites.router)
 
 ws_router = APIRouter()
+ws_router.include_router(ws.router)

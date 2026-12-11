@@ -39,7 +39,7 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 4 | Wallet + ledger, register/invite bonuses, reconciliation | Chat 1 | **done** | daily bonus, sign-in, luck draw, red envelopes, gift-code redeem |
 | 5 | Round engine: provably fair rounds, scheduler, `place_bet`, settlement, events, verify | Chat 1 | next | bets, orders, round current/history/trend/search, WebSocket |
 | 6 | Player APIs | Chat 2 | **6a done** (profile, inbox, notices, complaints, invites); rest after Steps 4-5 | |
-| 7 | WebSocket `/ws/{room}` | Chat 2 | todo | |
+| 7 | WebSocket `/ws/{room}` | Chat 2 | **done** | |
 | 8 | Admin APIs | Chat 1 | todo | |
 | 9a | Player frontend on the API | Chat 2 | in progress: auth, profile, inbox, notices, complaints, invites, settings, content | |
 | 9b | Admin frontend on the admin API | Chat 1 | todo | |
@@ -257,6 +257,8 @@ Chat 1 publishes JSON events to Redis pub/sub; Chat 2's `/ws/{room}` forwards th
 Channel names start with `EVENTS_PREFIX` (`ev` in dev and prod, `test-<slot>` in tests, because pub/sub is shared by
 every Redis db). Never hard-code them: subscribe with `events.room_channel(room)`, `user_channel(id)`, `all_channel()`. The socket also
 sends `hello` on connect and a `tick` every second, computed from `round_at()`.
+Close codes: 4401 bad or expired token (client refreshes, reconnects), 4404 unknown room, 1013 client too slow.
+`hello.seedHash` is null until a `round_new` arrives. Publish `force_logout` and the client drops its tokens.
 
 | Channel | `type` | Fields |
 |---|---|---|
@@ -300,3 +302,5 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
 - 2026-12-10, Chat 2: Step 6a done. Player endpoints for profile, nickname, password, messages, notices, complaints and
   invites (table above), 40 tests in `tests/player`. On the API now: login, register, reset, My, Inbox, notice popup,
   Complaints, Security, Promotion; Home and About read `/api/settings` and `/api/content`. Opened CR-1.
+- 2026-12-11, Chat 2: Step 7 done. `/ws/{room}` with hello, ticks and forwarding of room, all and user events through
+  one Redis pub/sub per process (`services/player/hub.py`); 7 tests. The frontend socket is on in API mode.

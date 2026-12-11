@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppState.jsx';
 import BetModal from '../components/BetModal.jsx';
@@ -9,7 +9,7 @@ const HISTORY = 480;
 const Trophy = ({ size = 22 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="#7d7d7d"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4 5 5 0 0 1-3 2.8V18h3v3H8v-3h3v-3.2A5 5 0 0 1 8 12a4 4 0 0 1-4-4V5h3zm-1 4v1a2 2 0 0 0 1 1.7V7zm12 0v2.7A2 2 0 0 0 19 8V7z" /></svg>;
 
 export default function Win() {
-  const { coins, now, bets, placeBet, claimBonus, settings, db } = useApp();
+  const { coins, now, bets, placeBet, claimBonus, settings, db, watchRoom } = useApp();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const room = ROOMS.some((r) => r.id === params.get('room')) ? params.get('room') : ROOMS[0].id;
@@ -17,6 +17,7 @@ export default function Win() {
   const [selection, setSelection] = useState(null);
   const [toast, setToast] = useState('');
   const [page, setPage] = useState(0);
+  useEffect(() => { watchRoom?.(room); }, [room, watchRoom]); // API mode: the live socket follows the room on screen
 
   const round = roundAt(now);
   const left = Math.max(0, Math.ceil((round.endsAt - now) / 1000));

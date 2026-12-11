@@ -16,7 +16,7 @@ export const READY = {
   envelopes: false, // Step 6 after Step 4: red envelopes, gift codes
   bets: false, //      Step 6 after Step 5: bets, orders
   rounds: false, //    Step 6 after Step 5: current round, history, trend, search
-  ws: false, //        Step 7: /ws/{room}
+  ws: true, //         Step 7: /ws/{room}
 };
 
 const notReady = () => Promise.reject(new ApiError(0, 'NOT_READY', 'This feature is not connected yet'));
