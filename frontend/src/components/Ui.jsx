@@ -47,7 +47,7 @@ export function usePaged(list, initial = 10) {
     rows: list.slice(p * size, p * size + size),
     footer: (
       <div className="p-foot">
-        <span>{list.length ? `${p * size + 1}-${Math.min(list.length, p * size + size)}` : '1-10'} of {list.length || ''}</span>
+        <span>{list.length ? `${p * size + 1}-${Math.min(list.length, p * size + size)}` : 0} of {list.length}</span>
         <button disabled={p === 0} onClick={() => setPage(p - 1)}>‹</button>
         <button disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>›</button>
         <span className="rpp">Rows per page:

@@ -255,3 +255,4 @@ ul, ol { list-style: none; }
 .msg-body { font-size: 14px; color: #444; white-space: pre-wrap; }
 .msg-body.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.void { color: #1976d2; }
+.pr-list-title { margin: 16px 0 0; padding: 12px 16px; background: #009688; color: #fff; font-size: 14px; font-weight: 500; }

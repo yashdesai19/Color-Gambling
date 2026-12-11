@@ -46,7 +46,7 @@ export default function My() {
     <div className="m-page">
       <div className="m-info">
         <div className="m-user">
-          <button className="m-photo" onClick={() => { setNick(nickname); setDlg('nick'); }}>{(nickname || user.mobile).slice(-1).toUpperCase()}</button>
+          <button className="m-photo" onClick={() => { setNick(nickname); setDlg('nick'); }}>{(nickname.trim() || user.mobile).charAt(0).toUpperCase()}</button>
           <ul><li>User：{nickname || `91${user.mobile}`}</li><li>ID：{user.mobile.slice(-5)} <span className="vip">VIP {vip}</span></li></ul>
           <button className="m-bell" onClick={() => setDlg('notice')}>
             {notices.length > 0 && <em className="m-dot" />}
@@ -55,7 +55,7 @@ export default function My() {
         </div>
         <div className="m-stats">
           <div><span>{fmt(coins)}</span><p>Balance</p><button onClick={bonus}>Bonus</button></div>
-          <div><span>{invites * SETTINGS.inviteBonus}</span><p>Commission</p><button onClick={() => nav('/promotion')}>See</button></div>
+          <div><span>{invites * SETTINGS.inviteBonus}</span><p>Invite bonus</p><button onClick={() => nav('/promotion')}>See</button></div>
           <div><span>{drawTotal}</span><p>Lucky</p><button onClick={() => nav('/luckdraw')}>See</button></div>
         </div>
       </div>

@@ -50,9 +50,13 @@ export function AddRedEnvelope() {
   const [busy, setBusy] = useState(false);
   async function launch() {
     if (busy) return;
+    if (!amount && res?.code) return; // just created one: keep its code on screen
+    if (!amount) return setRes({ error: 'Enter an amount' });
     if (pw.length < 6) return setRes({ error: 'Enter your login password' });
     setBusy(true);
-    setRes(await app.createEnvelope(Number(amount), pw));
+    const res = await app.createEnvelope(Number(amount), pw);
+    setRes(res);
+    if (res?.code) { setAmount(''); setPw(''); } // a second tap cannot create a second envelope
     setBusy(false);
   }
   return (

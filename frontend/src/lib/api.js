@@ -26,6 +26,8 @@ export class ApiError extends Error {
 
 /** Text for the player: the server's message, or a generic one for unexpected failures. */
 export function errorText(e) {
+  // 422 messages look like "whatsapp: Enter a valid WhatsApp number"; players only need the sentence.
+  if (e instanceof ApiError && e.code === 'VALIDATION_ERROR') return e.message.replace(/^[\w.]+: /, '');
   if (e instanceof ApiError) return e.message;
   return 'Something went wrong, please try again';
 }
