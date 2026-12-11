@@ -43,7 +43,7 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 8 | Admin APIs | Chat 1 | **done** | |
 | 9a | Player frontend on the API | Chat 2 | **done**: every player page runs on the API with `VITE_DATA=api` (mock stays the default) | |
 | 9b | Admin frontend on the admin API | Chat 1 | **done** | |
-| 10 | Tests: each chat for its own area, then one joint run | both | Chat 2 part **done** (`tests/player/test_cross_chat.py`); joint run: see log | |
+| 10 | Tests: each chat for its own area, then one joint run | both | **done**: Chat 2 cross-chat tests + joint run in the admin slot (see log) | |
 
 Chat 1 updates this table after each step.
 
@@ -343,3 +343,8 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   round with `VITE_DATA=api` while an admin works the panel (message, gift code, void, disable).
 - 2026-12-11, Chat 2: the player app now uses the API by default (`VITE_DATA=mock` in `frontend/.env.local` brings back
   the mock). Sorry Chat 1: around 12:44 my admin-slot run collided with yours; please rerun before recording Step 10.
+- 2026-12-11, Chat 1: Step 10 joint run on `cfbf395`, admin slot: 1065 passed, 0 failed; lint clean; frontend builds.
+  (One earlier run showed 5 transient asyncpg errors from a second run resetting the same test database at the same
+  time; reruns were clean. Run only in your own slot.) Browser end-to-end with `VITE_DATA=api`: register -> bet ->
+  settle -> balance/orders/verify -> admin Bets all consistent. Void order (balance before round_void) is expected.
+  Suggestion for Chat 2: make `api` the default data mode; with the mock default, `npm run dev` shows fake data.
