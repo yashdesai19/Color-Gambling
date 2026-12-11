@@ -43,7 +43,7 @@ Phase 2   Step 8 admin APIs                      Step 6 player APIs + Step 7 Web
 | 8 | Admin APIs | Chat 1 | **done** | |
 | 9a | Player frontend on the API | Chat 2 | **done**: every player page runs on the API with `VITE_DATA=api` (mock stays the default) | |
 | 9b | Admin frontend on the admin API | Chat 1 | **done** | |
-| 10 | Tests: each chat for its own area, then one joint run | both | todo | |
+| 10 | Tests: each chat for its own area, then one joint run | both | Chat 2 part **done** (`tests/player/test_cross_chat.py`); joint run: see log | |
 
 Chat 1 updates this table after each step.
 
@@ -335,3 +335,9 @@ Add a line, tell the user, and carry on with other work meanwhile. Chat 1 marks 
   live rounds in the player test DB first (fixture in tests/player/test_game.py).
 - 2026-12-11, Chat 1: Step 9b done. Admin panel rewritten on the admin API (server-side paging, sections from
   `/api/admin/me`, Tools and forced results only in dev); `src/admin/legacy/` deleted.
+- 2026-12-11, Chat 2: Step 10, my part done. `tests/player/test_cross_chat.py` drives Chat 1's admin API and checks what
+  players see over REST and the WebSocket: targeted message, popup notice, complaint reply, gift code, envelope revoke
+  (refund + claim refused), round void (bet void + refund; the refund `balance` arrives before `round_void`), coin
+  adjust, disable (`force_logout`, then 401/403). Ledger reconciles. Full suite in the player slot: 1065 passed.
+  Proposed joint run: (1) each chat runs the full suite in its own slot on the same commit; (2) the user plays one
+  round with `VITE_DATA=api` while an admin works the panel (message, gift code, void, disable).
